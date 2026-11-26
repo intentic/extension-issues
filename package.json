@@ -1,13 +1,13 @@
 {
     "name": "intentic-issues",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "description": "Issues — the inbox of bugs your users reported, as a first-party intentic extension",
     "license": "MIT",
     "private": true,
     "type": "module",
     "packageManager": "pnpm@12.10.1",
     "scripts": {
-        "build": "vite build",
+        "build": "vite build && vite build --config vite.server.config.ts && node scripts/sdk.mjs",
         "typecheck": "vue-tsc --noEmit -p tsconfig.json",
         "test": "vitest run && node --test test/*.test.mjs",
         "verify": "pnpm run build && pnpm run typecheck && pnpm run test"
@@ -15,7 +15,8 @@
     "dependencies": {
         "@intentic/extension-api": "^1.281.0",
         "@intentic/extension-ui": "^1.333.1",
-        "@intentic/sandbox-contract": "^1.281.0"
+        "@intentic/sandbox-contract": "^1.281.0",
+        "zod": "^4.5.4"
     },
     "devDependencies": {
         "@intentic/extension-manifest": "^1.281.0",

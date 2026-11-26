@@ -1,4 +1,4 @@
-import type { IssueStatus, IssueSummary } from "@intentic/sandbox-contract";
+import type { IssueStatus, IssueSummary } from "./wire";
 
 // Wording and arithmetic the inbox reads by, kept out of the view so it's testable without mounting anything.
 

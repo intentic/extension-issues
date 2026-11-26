@@ -1,16 +1,23 @@
-import type { IssuesList, IssueStatus, IssueSummary } from "@intentic/sandbox-contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { host } from "./host";
+import { backend, host } from "./host";
+import type { IssuesList, IssueStatus, IssueSummary } from "./wire";
 
-// Bug inbox (.intentic/records/issues/, one file per fingerprint) read through the daemon's /issues routes. The daemon
-// writes issues as reports arrive; this side only triages (setStatus/investigate/remove, no create). The manifest binds
-// that directory to this query key, so a new report updates the count without a poll.
+// Bug inbox (.intentic/records/issues/, one file per fingerprint) read from this extension's own backend (src/server),
+// which the daemon served as its /issues routes until 2026-11-26. The backend writes issues as reports arrive; this side
+// only triages (setStatus/investigate/remove, no create). The manifest binds that directory to this query key, so a new
+// report updates the count without a poll.
 
 export const issuesQuery = () => ({
     queryKey: host().sandbox.key(`issues`),
-    queryFn: (): Promise<IssuesList> => host().sandbox.rpc.issues.list(),
+    queryFn: (): Promise<IssuesList> => backend().json<IssuesList>(`/issues`),
 });
+
+const post = (path: string, body?: unknown): Promise<unknown> =>
+    backend().json(path, {
+        method: `POST`,
+        ...(body === undefined ? {} : { headers: { "content-type": `application/json` }, body: JSON.stringify(body) }),
+    });
 
 // Owed counts only `open` rows (others are already handled or decided, so the badge could never return to zero). Broken
 // is the louder subset: an unreadable file, or a resolved issue that came back.
@@ -36,15 +43,15 @@ export function useIssues() {
     const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey: spec.queryKey });
 
     const setStatus = useMutation({
-        mutationFn: ({ id, status }: { id: string; status: `open` | `resolved` | `ignored` }) => api.sandbox.rpc.issues.status({ id, status }),
+        mutationFn: ({ id, status }: { id: string; status: `open` | `resolved` | `ignored` }) => post(`/issues/${encodeURIComponent(id)}/status`, { status }),
         onSuccess: invalidate,
     });
     const investigate = useMutation({
-        mutationFn: (id: string) => api.sandbox.rpc.issues.investigate({ id }),
+        mutationFn: (id: string) => post(`/issues/${encodeURIComponent(id)}/investigate`),
         onSuccess: invalidate,
     });
     const remove = useMutation({
-        mutationFn: (id: string) => api.sandbox.rpc.issues.remove({ id }),
+        mutationFn: (id: string) => backend().json(`/issues/${encodeURIComponent(id)}`, { method: `DELETE` }),
         onSuccess: invalidate,
     });
 

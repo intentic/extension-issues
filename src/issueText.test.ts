@@ -1,4 +1,4 @@
-import type { IssueSummary } from "@intentic/sandbox-contract";
+import type { IssueSummary } from "./wire";
 import { expect, test } from "vitest";
 import { primaryAction, returned, shortId, statusBadge, timesWords, whereWords } from "./issueText";
 

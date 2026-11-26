@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { type IssueSummary, roleAtLeast } from "@intentic/sandbox-contract";
+import { roleAtLeast } from "@intentic/sandbox-contract";
+import type { IssueSummary } from "./wire";
 import {
     Button,
     ConfirmDialog,

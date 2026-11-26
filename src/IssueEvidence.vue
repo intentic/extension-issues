@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { IssueSummary } from "@intentic/sandbox-contract";
+import type { IssueSummary } from "./wire";
 import { Code, formatTimestamp, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 

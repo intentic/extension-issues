@@ -52,3 +52,51 @@ test(`the agent contribution is a Claude Code plugin`, async (t) => {
     }
     await access(here(`${plugin}/.claude-plugin/plugin.json`), constants.R_OK);
 });
+
+/* The bug reporter's template moved here from the sandbox's own catalogue (2026-11-26): it is offered while this
+   extension, where the reports land, is on. It fires on this extension's own `issues` source, and opens the dialog
+   rather than saving one, since an intake with no allowed sites admits nobody. */
+test(`it offers the bug reporter's template on its own issues source, to configure before it is saved`, () => {
+    const template = (manifest.contributes?.automationTemplates ?? []).find((entry) => entry.id === `bug-reports`);
+    assert.deepEqual(template?.trigger, { kind: `listener`, provider: `issues`, eventType: `crash` });
+    assert.equal(template?.offer, `configure`);
+    assert.match(template?.prompt ?? ``, /EVIDENCE TO READ/u);
+});
+
+/* The intake left the daemon for this extension the same day: the `issues` source is its listener now, and anyone on the
+   internet reaches it, which holds its wakes to the owner's floor for a stranger's report. */
+test(`its listener is the issues source, declared reachable by strangers' reports`, () => {
+    const { listener } = ExtensionManifestSchema.parse(manifest).contributes ?? {};
+    assert.equal(listener?.provider, `issues`);
+    assert.equal(listener?.strangers ?? manifest.contributes.listener.strangers, `report`);
+    assert.deepEqual(
+        listener?.events.map((event) => event.type),
+        [`crash`, `report`, `detection`],
+    );
+});
+
+/* The paths customers' pages already call: the reporter, an intake's settings and the report, the written one behind a
+   proof of work, each scoped to an intake and admitted by its allowed origins or its key. The daemon forwards its old
+   /intake/ paths onto exactly these, so renaming one breaks every embedded snippet. */
+test(`its public door answers the paths the reporter and the daemon's forward call`, () => {
+    const routes = new Map(manifest.contributes.publicRoutes.map((route) => [route.path, route]));
+    assert.deepEqual([...routes.keys()], [`sdk.js`, `*/config`, `*/report`, `*/written`]);
+    assert.equal(routes.get(`*/report`)?.origins, `listed`);
+    assert.equal(routes.get(`*/report`)?.key, true);
+    assert.equal(routes.get(`*/written`)?.proofOfWork, true);
+    assert.equal(routes.get(`*/config`)?.automation, true);
+    assert.ok(manifest.permissions.fires.includes(`account-report`), `the daemon hands account reports to this handler`);
+});
+
+/* What the sandbox's own intake did before the move (extension API 2.54.0): an intake that opts in lets its key admit a
+   browser on a site it did not list, and what every page load fetches (the reporter, an intake's settings) counts no day,
+   so a busy site's page views cannot shut the door its reports come through. */
+test(`its report routes honour an intake's keyFromBrowsers, and what a page loads counts no day`, () => {
+    const routes = new Map(manifest.contributes.publicRoutes.map((route) => [route.path, route]));
+    assert.equal(routes.get(`*/report`)?.keyFromBrowsers, true);
+    assert.equal(routes.get(`*/written`)?.keyFromBrowsers, true);
+    assert.equal(routes.get(`sdk.js`)?.dailyMax, `none`);
+    assert.equal(routes.get(`*/config`)?.dailyMax, `none`);
+    assert.equal(routes.get(`*/report`)?.dailyMax, 100_000);
+    assert.match(manifest.engines.intentic, /^\^2\.54\./u);
+});

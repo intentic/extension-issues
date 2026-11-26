@@ -175,6 +175,9 @@ importers:
       '@intentic/sandbox-contract':
         specifier: ^1.281.0
         version: 1.281.0
+      zod:
+        specifier: ^4.5.4
+        version: 4.5.4
     devDependencies:
       '@intentic/extension-manifest':
         specifier: ^1.281.0
