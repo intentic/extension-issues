@@ -89,148 +89,145 @@ const openRun = (conversationId: string): void => host().chat.openSession(conver
         </template>
 
         <template #detail>
-            <!-- No `pr-1` gutter: this pane has no scrollbar of its own to clear. -->
-            <div class="flex flex-col gap-4">
-                <!-- Skeleton rows tell loading from an empty inbox: the inbox (or its empty note) as it last looked here, hand-drawn
-                     rows until it has been seen once. Before the wait has earned an outline nothing is drawn, not the empty note,
-                     which would claim nothing was reported. -->
-                <template v-if="isPending">
-                    <SkeletonSnapshot v-if="outline" of="issues.list" label="Reading your issues…">
-                        <RowGroup role="status" aria-busy="true">
-                            <template #label><span class="skeleton block h-2.5 w-24" aria-hidden="true" /></template>
-                            <span class="sr-only">Reading your issues…</span>
-                            <SkeletonRows :rows="3" description control />
-                        </RowGroup>
-                    </SkeletonSnapshot>
-                </template>
-
-                <p v-else-if="isEmpty" v-skeleton-source="`issues.list`" :class="ui.emptyState(`py-8`)">
-                    Nothing reported yet. Crashes and problem reports from the sites and apps you embedded the reporter on land here, grouped by what
-                    went wrong.
-                </p>
-
-                <!-- One element for every group, so the imprint is the whole inbox as it last stood, in its real groups and rows. -->
-                <div v-else v-skeleton-source="`issues.list`" class="flex flex-col gap-4">
-                    <RowGroup v-if="openIssues.length > 0" label="Waiting on you">
-                        <DisclosureRow
-                            v-for="issue in openIssues"
-                            :key="issue.id"
-                            :title="issue.title"
-                            :description="whereWords(issue)"
-                            :tone="returned(issue) ? `warning` : undefined"
-                            :open="opened === issue.id"
-                            @update:open="(open: boolean) => toggle(issue.id, open)"
-                        >
-                            <template #control>
-                                <span class="text-sm text-muted tabular-nums"
-                                    >{{ timesWords(issue.count) }} · {{ timeAgo(issue.lastSeen, { now }) }}</span
-                                >
-                                <!-- The one fact a status cannot carry: this was fixed and it is back. -->
-                                <StatusBadge v-if="returned(issue)" variant="warning" label="came back" size="sm" />
-                                <template v-if="canShip">
-                                    <Button
-                                        label="Investigate"
-                                        size="small"
-                                        :disabled="investigate.isPending.value"
-                                        @click="act(() => investigate.mutateAsync(issue.id), `Could not put an agent on that issue.`)"
-                                    />
-                                    <Button
-                                        label="Resolve"
-                                        size="small"
-                                        severity="secondary"
-                                        :disabled="setStatus.isPending.value"
-                                        @click="
-                                            act(() => setStatus.mutateAsync({ id: issue.id, status: `resolved` }), `Could not resolve that issue.`)
-                                        "
-                                    />
-                                    <Button
-                                        label="Ignore"
-                                        size="small"
-                                        severity="secondary"
-                                        text
-                                        :disabled="setStatus.isPending.value"
-                                        @click="act(() => setStatus.mutateAsync({ id: issue.id, status: `ignored` }), `Could not ignore that issue.`)"
-                                    />
-                                </template>
-                            </template>
-                            <template #below><IssueEvidence :issue="issue" /></template>
-                        </DisclosureRow>
+            <!-- Skeleton rows tell loading from an empty inbox: the inbox (or its empty note) as it last looked here, hand-drawn
+                 rows until it has been seen once. Before the wait has earned an outline nothing is drawn, not the empty note,
+                 which would claim nothing was reported. -->
+            <template v-if="isPending">
+                <SkeletonSnapshot v-if="outline" of="issues.list" label="Reading your issues…">
+                    <RowGroup role="status" aria-busy="true">
+                        <template #label><span class="skeleton block h-2.5 w-24" aria-hidden="true" /></template>
+                        <span class="sr-only">Reading your issues…</span>
+                        <SkeletonRows :rows="3" description control />
                     </RowGroup>
+                </SkeletonSnapshot>
+            </template>
 
-                    <RowGroup v-if="working.length > 0" label="Being looked at">
-                        <DisclosureRow
-                            v-for="issue in working"
-                            :key="issue.id"
-                            :title="issue.title"
-                            :description="whereWords(issue)"
-                            :open="opened === issue.id"
-                            @update:open="(open: boolean) => toggle(issue.id, open)"
-                        >
-                            <template #control>
-                                <span class="text-sm text-muted tabular-nums">{{ timesWords(issue.count) }}</span>
+            <p v-else-if="isEmpty" v-skeleton-source="`issues.list`" :class="ui.emptyState(`py-8`)">
+                Nothing reported yet. Crashes and problem reports from the sites and apps you embedded the reporter on land here, grouped by what
+                went wrong.
+            </p>
+
+            <!-- One element for every group, so the imprint is the whole inbox as it last stood, in its real groups and rows. -->
+            <div v-else v-skeleton-source="`issues.list`" class="flex flex-col gap-4">
+                <RowGroup v-if="openIssues.length > 0" label="Waiting on you">
+                    <DisclosureRow
+                        v-for="issue in openIssues"
+                        :key="issue.id"
+                        :title="issue.title"
+                        :description="whereWords(issue)"
+                        :tone="returned(issue) ? `warning` : undefined"
+                        :open="opened === issue.id"
+                        @update:open="(open: boolean) => toggle(issue.id, open)"
+                    >
+                        <template #control>
+                            <span class="text-sm text-muted tabular-nums"
+                                >{{ timesWords(issue.count) }} · {{ timeAgo(issue.lastSeen, { now }) }}</span
+                            >
+                            <!-- The one fact a status cannot carry: this was fixed and it is back. -->
+                            <StatusBadge v-if="returned(issue)" variant="warning" label="came back" size="sm" />
+                            <template v-if="canShip">
                                 <Button
-                                    v-if="canShip && primaryAction(issue).kind === `open`"
-                                    label="Open the run"
+                                    label="Investigate"
                                     size="small"
-                                    severity="secondary"
-                                    @click="openRun((primaryAction(issue) as { conversationId: string }).conversationId)"
+                                    :disabled="investigate.isPending.value"
+                                    @click="act(() => investigate.mutateAsync(issue.id), `Could not put an agent on that issue.`)"
                                 />
                                 <Button
-                                    v-if="canShip"
                                     label="Resolve"
                                     size="small"
                                     severity="secondary"
                                     :disabled="setStatus.isPending.value"
-                                    @click="act(() => setStatus.mutateAsync({ id: issue.id, status: `resolved` }), `Could not resolve that issue.`)"
+                                    @click="
+                                        act(() => setStatus.mutateAsync({ id: issue.id, status: `resolved` }), `Could not resolve that issue.`)
+                                    "
+                                />
+                                <Button
+                                    label="Ignore"
+                                    size="small"
+                                    severity="secondary"
+                                    text
+                                    :disabled="setStatus.isPending.value"
+                                    @click="act(() => setStatus.mutateAsync({ id: issue.id, status: `ignored` }), `Could not ignore that issue.`)"
                                 />
                             </template>
-                            <template #below><IssueEvidence :issue="issue" /></template>
-                        </DisclosureRow>
-                    </RowGroup>
+                        </template>
+                        <template #below><IssueEvidence :issue="issue" /></template>
+                    </DisclosureRow>
+                </RowGroup>
 
-                    <!-- Kept, not hidden: past fixes give context, and this is the row the daemon reopens on recurrence. -->
-                    <RowGroup v-if="settled.length > 0" label="Dealt with">
-                        <Row v-for="issue in settled" :key="issue.id" :title="issue.title" :description="whereWords(issue)">
-                            <template #control>
-                                <span class="text-sm text-muted tabular-nums">{{ shortId(issue.id) }}</span>
-                                <StatusBadge
-                                    v-if="statusBadge(issue.status)"
-                                    :variant="statusBadge(issue.status)!.tone"
-                                    :label="statusBadge(issue.status)!.label"
-                                    size="sm"
+                <RowGroup v-if="working.length > 0" label="Being looked at">
+                    <DisclosureRow
+                        v-for="issue in working"
+                        :key="issue.id"
+                        :title="issue.title"
+                        :description="whereWords(issue)"
+                        :open="opened === issue.id"
+                        @update:open="(open: boolean) => toggle(issue.id, open)"
+                    >
+                        <template #control>
+                            <span class="text-sm text-muted tabular-nums">{{ timesWords(issue.count) }}</span>
+                            <Button
+                                v-if="canShip && primaryAction(issue).kind === `open`"
+                                label="Open the run"
+                                size="small"
+                                severity="secondary"
+                                @click="openRun((primaryAction(issue) as { conversationId: string }).conversationId)"
+                            />
+                            <Button
+                                v-if="canShip"
+                                label="Resolve"
+                                size="small"
+                                severity="secondary"
+                                :disabled="setStatus.isPending.value"
+                                @click="act(() => setStatus.mutateAsync({ id: issue.id, status: `resolved` }), `Could not resolve that issue.`)"
+                            />
+                        </template>
+                        <template #below><IssueEvidence :issue="issue" /></template>
+                    </DisclosureRow>
+                </RowGroup>
+
+                <!-- Kept, not hidden: past fixes give context, and this is the row the daemon reopens on recurrence. -->
+                <RowGroup v-if="settled.length > 0" label="Dealt with">
+                    <Row v-for="issue in settled" :key="issue.id" :title="issue.title" :description="whereWords(issue)">
+                        <template #control>
+                            <span class="text-sm text-muted tabular-nums">{{ shortId(issue.id) }}</span>
+                            <StatusBadge
+                                v-if="statusBadge(issue.status)"
+                                :variant="statusBadge(issue.status)!.tone"
+                                :label="statusBadge(issue.status)!.label"
+                                size="sm"
+                            />
+                            <template v-if="canShip">
+                                <Button
+                                    label="Reopen"
+                                    size="small"
+                                    severity="secondary"
+                                    text
+                                    :disabled="setStatus.isPending.value"
+                                    @click="act(() => setStatus.mutateAsync({ id: issue.id, status: `open` }), `Could not reopen that issue.`)"
                                 />
-                                <template v-if="canShip">
-                                    <Button
-                                        label="Reopen"
-                                        size="small"
-                                        severity="secondary"
-                                        text
-                                        :disabled="setStatus.isPending.value"
-                                        @click="act(() => setStatus.mutateAsync({ id: issue.id, status: `open` }), `Could not reopen that issue.`)"
-                                    />
-                                    <Button label="Forget" size="small" severity="danger" text @click="discarding = issue" />
-                                </template>
+                                <Button label="Forget" size="small" severity="danger" text @click="discarding = issue" />
                             </template>
-                        </Row>
-                    </RowGroup>
-                </div>
-
-                <!-- Confirmed because forgetting drops its history; it returns as a new issue if it happens again. -->
-                <ConfirmDialog
-                    :open="discarding !== undefined"
-                    header="Forget this issue?"
-                    confirm-label="Forget"
-                    confirm-icon="trash"
-                    :loading="remove.isPending.value"
-                    @cancel="discarding = undefined"
-                    @confirm="discarding && forget(discarding)"
-                >
-                    <p v-if="discarding" class="text-sm text-muted">
-                        “{{ discarding.title }}” and everything recorded about it — how often it happened and what has been tried — are dropped. If it
-                        happens again it comes back as a new issue.
-                    </p>
-                </ConfirmDialog>
+                        </template>
+                    </Row>
+                </RowGroup>
             </div>
+
+            <!-- Confirmed because forgetting drops its history; it returns as a new issue if it happens again. -->
+            <ConfirmDialog
+                :open="discarding !== undefined"
+                header="Forget this issue?"
+                confirm-label="Forget"
+                confirm-icon="trash"
+                :loading="remove.isPending.value"
+                @cancel="discarding = undefined"
+                @confirm="discarding && forget(discarding)"
+            >
+                <p v-if="discarding" class="text-sm text-muted">
+                    “{{ discarding.title }}” and everything recorded about it — how often it happened and what has been tried — are dropped. If it
+                    happens again it comes back as a new issue.
+                </p>
+            </ConfirmDialog>
         </template>
     </SplitView>
 </template>
