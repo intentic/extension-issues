@@ -15,7 +15,10 @@ const INTAKE: Intake = { id: `bugs`, enabled: true, prompt: `fix what broke`, al
 
 const callerOf = (who: CallerWho): Caller => ({ ...who, reaches: () => true, expiresAt: 2_000, assertion: `minted-by-the-daemon` });
 
-const setup = async () => {
+// How the daemon answers POST /agent; left out, it starts the turn at once.
+type Start = () => Promise<Response>;
+
+const setup = async (start: Start = async () => Response.json({ state: `started` })) => {
     const store = fileIssuesStore(join(mkdtempSync(join(tmpdir(), `issues-routes-`)), `issues`));
     await store.record({ id: `abc123`, automationId: `bugs`, report: { kind: `crash`, message: `TypeError: x` }, now: 1_000, escalateAfter: 10 });
     const started: { readonly as: string; readonly path: string; readonly body: Record<string, unknown> }[] = [];
@@ -28,7 +31,7 @@ const setup = async () => {
         asCaller: (as): DaemonDoors => ({
             request: async (path, init) => {
                 started.push({ as: as.assertion, path, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
-                return Response.json({ state: `started` });
+                return start();
             },
             json: async () => undefined as never,
         }),
@@ -78,6 +81,62 @@ test(`an issue whose intake is gone cannot be investigated, and says why`, async
     await store.record({ id: `orphan1`, automationId: `deleted`, report: { kind: `crash`, message: `x` }, now: 1_000, escalateAfter: 10 });
     as({ kind: `local` });
     expect(await call(`POST`, `/issues/orphan1/investigate`)).toMatchObject({ status: 409, body: { error: `the intake this arrived through no longer exists` } });
+});
+
+// Investigate outlives the view that pressed it, so the backend is what refuses a second agent on one bug: the press the
+// reader left before its answer, the press after coming back to a row their view still showed as open, and the press
+// from a second window all answer the first run (2026-12-16; the view's own busy state was the only guard before).
+const deferred = () => {
+    let settle: (response: Response) => void = () => undefined;
+    const promise = new Promise<Response>((resolve) => {
+        settle = resolve;
+    });
+    return { promise, settle };
+};
+
+test(`a second Investigate while the first agent is still starting starts nothing, and answers the first run`, async () => {
+    const daemon = deferred();
+    const { call, as, started, store } = await setup(() => daemon.promise);
+    as({ kind: `person`, email: `m@acme.test`, tier: `maintainer` });
+    const first = call(`POST`, `/issues/abc123/investigate`);
+    const second = call(`POST`, `/issues/abc123/investigate`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Marked before the agent answers, so any window reads the row as being looked at from the press on.
+    expect(await store.read(`abc123`)).toMatchObject({ status: `investigating`, runs: [{ conversationId: started[0]?.body[`conversationId`] }] });
+    daemon.settle(Response.json({ state: `started` }));
+    const [one, two] = await Promise.all([first, second]);
+    expect(started).toHaveLength(1);
+    expect(one).toMatchObject({ status: 200, body: { conversationId: started[0]?.body[`conversationId`] } });
+    expect(two).toMatchObject({ status: 200, body: { conversationId: started[0]?.body[`conversationId`], already: true } });
+    expect((await store.read(`abc123`))?.runs).toHaveLength(1);
+});
+
+test(`a press on a row already being looked at (a return, a second window) opens its run instead of starting another`, async () => {
+    const { call, as, started } = await setup();
+    as({ kind: `person`, email: `m@acme.test`, tier: `maintainer` });
+    const first = await call(`POST`, `/issues/abc123/investigate`);
+    as({ kind: `person`, email: `o@acme.test`, tier: `owner` });
+    const again = await call(`POST`, `/issues/abc123/investigate`);
+    expect(started).toHaveLength(1);
+    expect(again).toMatchObject({ status: 200, body: { conversationId: first.body[`conversationId`], already: true } });
+    // The turn is titled as the view's launch card is, so the one hands over to the other.
+    expect(started[0]?.body[`title`]).toBe(`Investigate: TypeError: x`);
+});
+
+test(`a start the sandbox refuses takes its mark back, so the row is open again and the next press starts one`, async () => {
+    let refuse = true;
+    const { call, as, started, store } = await setup(async () => (refuse ? new Response(`no model has allowance left`, { status: 503 }) : Response.json({ state: `started` })));
+    as({ kind: `local` });
+    expect(await call(`POST`, `/issues/abc123/investigate`)).toMatchObject({ status: 502, body: { error: expect.stringContaining(`no model has allowance left`) } });
+    const after = await store.read(`abc123`);
+    expect(after).toMatchObject({ status: `open`, statusAt: 1_000 });
+    expect(after?.runs).toBeUndefined();
+    expect(after?.firedAt).toBeUndefined();
+
+    refuse = false;
+    expect(await call(`POST`, `/issues/abc123/investigate`)).toMatchObject({ status: 200 });
+    expect(started).toHaveLength(2);
+    expect(await store.read(`abc123`)).toMatchObject({ status: `investigating`, runs: [{ conversationId: started[1]?.body[`conversationId`] }] });
 });
 
 // The wake goes through the sandbox's listener door, one thread per issue, and the frames it streams back decide what

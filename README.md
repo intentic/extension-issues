@@ -60,6 +60,13 @@ flowchart LR
   vouches for (`api.caller`), as the daemon's routes did. Below it the page is a read, which is exactly what a viewer is
   for. Investigate starts the turn *as the person who pressed it* (`api.daemon.asCaller`), held to their access, with
   the intake's own prompt and the issue's brief (`why: "asked"`).
+- **One investigator per bug, whoever presses and from wherever** (2026-12-16). The backend marks the row
+  `investigating`, with the run linked, *before* it asks the sandbox for the agent, one press at a time per issue, and
+  answers a press on a row already being looked at with that run (`already: true`) instead of starting another. A
+  refused start takes the mark back. The view's press lives in `src/investigations.ts`, module state per sandbox, and
+  goes through the agents board's launch card (`api.chat.launchAgent`), so leaving the inbox before the answer neither
+  loses the refusal nor re-arms the button. Before, the only guard was the view's own busy state, and a return or a
+  second window started a second agent on the same bug.
 
 ## The backend
 
@@ -107,7 +114,8 @@ vue-tsc --noEmit
 - [src/server/store.ts](src/server/store.ts): the inbox, one file per fingerprint, in the daemon's layout.
 - [src/server/wake.ts](src/server/wake.ts): waking the intake's agent through the `issues` listener.
 - [src/IssuesView.vue](src/IssuesView.vue): the inbox — three sections, in the order they owe a decision.
-- [src/useIssues.ts](src/useIssues.ts): the query and the three triage mutations, against the backend.
+- [src/useIssues.ts](src/useIssues.ts): the query and the two triage mutations, against the backend.
+- [src/investigations.ts](src/investigations.ts): Investigate's press, held by the module so it outlives the view.
 
 ## Building and publishing
 

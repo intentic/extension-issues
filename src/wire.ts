@@ -120,6 +120,17 @@ export interface IssuesList {
 // The triage a person may set; `investigating` is not among them.
 export const IssueStatusInputSchema = z.object({ status: z.enum([`open`, `resolved`, `ignored`]) });
 
+// What Investigate answers: the run it started, or, with `already`, the one somebody had already put on the issue.
+export interface InvestigateAnswer {
+    readonly ok: true;
+    readonly conversationId: string;
+    readonly already?: true;
+}
+
+// The title an Investigate run wears on the agents board: the backend names the turn with it, and the view's launch
+// card stands in under the same words, so the one hands over to the other.
+export const investigationTitle = (issue: Pick<IssueSummary, "title">): string => `Investigate: ${issue.title}`.slice(0, 80);
+
 // Which origins loaded an intake's SDK, and which were turned away.
 export interface IssueInstall {
     readonly origin: string;

@@ -5297,6 +5297,7 @@ var IssueStatusInputSchema = object({ status: _enum([
 	`resolved`,
 	`ignored`
 ]) });
+var investigationTitle = (issue) => `Investigate: ${issue.title}`.slice(0, 80);
 var IssuesConfigSchema = object({
 	dailyReportMax: number().int().positive().optional(),
 	escalateAfter: number().int().positive().optional(),
@@ -5730,24 +5731,50 @@ var FORBIDDEN = `changing the issues inbox, or putting an agent on an issue, is 
 var conversationFor = (issueId, now) => `bug-${issueId}-${now.toString(36)}`;
 var promptFor = (intakePrompt, payload) => `${intakePrompt}\n\n$AUTOMATION_PAYLOAD for this run, which the owner asked for by pressing Investigate on the issue:\n\n${payload}`;
 var issuesRoutes = (deps) => {
+	const pressing = /* @__PURE__ */ new Map();
+	const oneAtATime = (id, work) => {
+		const next = (pressing.get(id) ?? Promise.resolve()).then(work, work);
+		const settled = next.catch(() => void 0);
+		pressing.set(id, settled);
+		settled.then(() => {
+			if (pressing.get(id) === settled) pressing.delete(id);
+		});
+		return next;
+	};
 	const investigate = async (id, caller) => {
 		const issue = await deps.store.read(id);
 		if (issue === void 0) return json({ error: `no issue with that id` }, 404);
 		const intake = await deps.intakes.get(issue.automationId);
 		if (intake === void 0) return json({ error: `the intake this arrived through no longer exists` }, 409);
 		const conversationId = conversationFor(issue.id, deps.now());
-		const brief = wakeBrief(issue, `asked`);
-		const started = await deps.asCaller(caller).request(`/agent`, {
-			method: `POST`,
-			headers: { "content-type": `application/json` },
-			body: JSON.stringify({
-				conversationId,
-				prompt: promptFor(intake.prompt, brief.payload),
-				outsideWake: `a bug report`
-			})
+		const claim = await deps.store.claimRun(issue.id, conversationId, deps.now());
+		if (claim === void 0) return json({ error: `no issue with that id` }, 404);
+		if (!claim.claimed) return json({
+			ok: true,
+			conversationId: claim.conversationId,
+			already: true
 		});
-		if (!started.ok) return json({ error: `the sandbox did not start the turn (${started.status}): ${(await started.text()).slice(0, 300)}` }, started.status === 403 ? 403 : 502);
-		await deps.store.noteRun(issue.id, conversationId, deps.now());
+		const brief = wakeBrief(issue, `asked`);
+		const refused = async (status, error) => {
+			await deps.store.releaseRun(issue.id, conversationId, claim.before);
+			return json({ error }, status);
+		};
+		let started;
+		try {
+			started = await deps.asCaller(caller).request(`/agent`, {
+				method: `POST`,
+				headers: { "content-type": `application/json` },
+				body: JSON.stringify({
+					conversationId,
+					title: investigationTitle(issue),
+					prompt: promptFor(intake.prompt, brief.payload),
+					outsideWake: `a bug report`
+				})
+			});
+		} catch (error) {
+			return await refused(502, `the sandbox did not start the turn: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		if (!started.ok) return await refused(started.status === 403 ? 403 : 502, `the sandbox did not start the turn (${started.status}): ${(await started.text()).slice(0, 300)}`);
 		return json({
 			ok: true,
 			conversationId
@@ -5766,7 +5793,7 @@ var issuesRoutes = (deps) => {
 			if (!input.success) return json({ error: `a status is open, resolved or ignored` }, 400);
 			return await deps.store.setStatus(id, input.data.status, deps.now()) === void 0 ? json({ error: `no issue with that id` }, 404) : json({ ok: true });
 		}
-		if (verb === `investigate` && request.method === `POST`) return investigate(id, caller);
+		if (verb === `investigate` && request.method === `POST`) return oneAtATime(id, () => investigate(id, caller));
 		if (verb === void 0 && request.method === `DELETE`) return await deps.store.remove(id) ? json({ ok: true }) : json({ error: `no issue with that id` }, 404);
 	};
 };
@@ -5831,6 +5858,17 @@ var folded = (existing, { report, sender, times, now }) => {
 	if (sender !== void 0) next.sender = sender;
 	return next;
 };
+var linked = (existing, conversationId, now) => ({
+	...existing,
+	status: `investigating`,
+	statusAt: now,
+	firedAt: existing.count,
+	runs: [...existing.runs ?? [], {
+		conversationId,
+		at: now,
+		atCount: existing.count
+	}].slice(-20)
+});
 /** The inbox under `dir` (the workspace's `.intentic/records/issues`). */
 var fileIssuesStore = (dir) => {
 	const pathOf = (id) => join(dir, `${id}.json`);
@@ -5973,17 +6011,44 @@ var fileIssuesStore = (dir) => {
 			statusAt: now
 		})),
 		noteRun: async (id, conversationId, now) => {
-			await change(id, (existing) => ({
-				...existing,
-				status: `investigating`,
-				statusAt: now,
-				firedAt: existing.count,
-				runs: [...existing.runs ?? [], {
-					conversationId,
-					at: now,
-					atCount: existing.count
-				}].slice(-20)
-			}));
+			await change(id, (existing) => linked(existing, conversationId, now));
+		},
+		claimRun: (id, conversationId, now) => serialize(id, async () => {
+			const existing = await load(id);
+			if (existing === void 0) return;
+			const current = existing.runs?.at(-1);
+			if (existing.status === `investigating` && current !== void 0) return {
+				claimed: false,
+				conversationId: current.conversationId
+			};
+			await save(id, linked(existing, conversationId, now));
+			return {
+				claimed: true,
+				before: {
+					status: existing.status,
+					statusAt: existing.statusAt,
+					firedAt: existing.firedAt
+				}
+			};
+		}),
+		releaseRun: async (id, conversationId, before) => {
+			await change(id, (existing) => {
+				const runs = existing.runs ?? [];
+				if (!runs.some((run) => run.conversationId === conversationId)) return existing;
+				const { firedAt: _claimed, runs: _runs, ...rest } = existing;
+				const kept = runs.filter((run) => run.conversationId !== conversationId);
+				const ours = runs.at(-1)?.conversationId === conversationId;
+				const { statusAt: _moved, ...unstamped } = rest;
+				const firedAt = ours ? before.firedAt : existing.firedAt;
+				const statusAt = ours ? before.statusAt : existing.statusAt;
+				return {
+					...unstamped,
+					...ours ? { status: before.status } : {},
+					...statusAt === void 0 ? {} : { statusAt },
+					...firedAt === void 0 ? {} : { firedAt },
+					...kept.length === 0 ? {} : { runs: kept }
+				};
+			});
 		},
 		noteHeld: async (id) => {
 			await change(id, (existing) => ({

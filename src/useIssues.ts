@@ -5,8 +5,8 @@ import type { IssuesList, IssueStatus, IssueSummary } from "./wire";
 
 // Bug inbox (.intentic/records/issues/, one file per fingerprint) read from this extension's own backend (src/server),
 // which the daemon served as its /issues routes until 2026-11-26. The backend writes issues as reports arrive; this side
-// only triages (setStatus/investigate/remove, no create). The manifest binds that directory to this query key, so a new
-// report updates the count without a poll.
+// only triages (setStatus/remove, no create; Investigate is investigations.ts, since a press outlives the view). The
+// manifest binds that directory to this query key, so a new report updates the count without a poll.
 
 export const issuesQuery = () => ({
     queryKey: host().sandbox.key(`issues`),
@@ -46,10 +46,6 @@ export function useIssues() {
         mutationFn: ({ id, status }: { id: string; status: `open` | `resolved` | `ignored` }) => post(`/issues/${encodeURIComponent(id)}/status`, { status }),
         onSuccess: invalidate,
     });
-    const investigate = useMutation({
-        mutationFn: (id: string) => post(`/issues/${encodeURIComponent(id)}/investigate`),
-        onSuccess: invalidate,
-    });
     const remove = useMutation({
         mutationFn: (id: string) => backend().json(`/issues/${encodeURIComponent(id)}`, { method: `DELETE` }),
         onSuccess: invalidate,
@@ -69,7 +65,6 @@ export function useIssues() {
         // never reads that window as an empty inbox.
         isPending,
         setStatus,
-        investigate,
         remove,
     };
 }

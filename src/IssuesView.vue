@@ -24,6 +24,7 @@ import {
 import { computed, ref } from "vue";
 import { host } from "./host";
 import IssueEvidence from "./IssueEvidence.vue";
+import { dismissInvestigationFailure, investigate, investigationFailure, isInvestigating } from "./investigations";
 import { primaryAction, returned, shortId, statusBadge, timesWords, whereWords } from "./issueText";
 import { useIssues } from "./useIssues";
 
@@ -31,7 +32,7 @@ import { useIssues } from "./useIssues";
 // only triages (investigate/resolve/ignore/reopen/forget); the daemon creates reports. Evidence lives under the row,
 // not on another page.
 
-const { issues, invalid, isPending, error: listError, setStatus, investigate, remove } = useIssues();
+const { issues, invalid, isPending, error: listError, setStatus, remove } = useIssues();
 const now = useNow();
 const { notice: actionError, run } = useAsyncAction();
 
@@ -43,7 +44,6 @@ const outline = useLoadingReveal(
 const listNotice = computed<NoticeModel | undefined>(() =>
     listError.value === undefined ? undefined : { tone: `danger`, title: `Couldn't read your issues.`, detail: listError.value },
 );
-
 // Starting a turn is the ship tier, the same floor as the routes; below it the page is read-only.
 const canShip = computed(() => roleAtLeast(host().sandbox.role(), `maintainer`));
 
@@ -51,6 +51,23 @@ const openIssues = computed(() => issues.value.filter((issue) => issue.status ==
 const working = computed(() => issues.value.filter((issue) => issue.status === `investigating`));
 const settled = computed(() => issues.value.filter((issue) => issue.status === `resolved` || issue.status === `ignored`));
 const isEmpty = computed(() => issues.value.length === 0 && invalid.value.length === 0);
+
+// Investigate's refusals are the module's (investigations.ts), so one said after the reader left is still here on return,
+// for as long as its row still offers Investigate.
+const INVESTIGATE_KEY = `investigate:`;
+const investigateNotices = computed<NoticeModel[]>(() =>
+    openIssues.value.flatMap((issue) => {
+        const failure = investigationFailure(issue.id);
+        return failure === undefined
+            ? []
+            : [{ tone: `danger`, title: `Could not put an agent on “${issue.title}”.`, detail: failure, key: `${INVESTIGATE_KEY}${issue.id}` }];
+    }),
+);
+const dismiss = (notice: NoticeModel): void => {
+    if (notice.key?.startsWith(INVESTIGATE_KEY) === true) {
+        dismissInvestigationFailure(notice.key.slice(INVESTIGATE_KEY.length));
+    }
+};
 
 // One row open at a time, kept as an accordion rather than a list of expanded stacks.
 const opened = ref<string | undefined>(undefined);
@@ -82,6 +99,7 @@ const openRun = (conversationId: string): void => host().chat.openSession(conver
         <!-- Above the split, not inside it: a failed read isn't about any one row. -->
         <template #strips>
             <NoticeStack :of="[actionError, listNotice]" />
+            <NoticeStack :of="investigateNotices" dismiss-label="Dismiss" @dismiss="dismiss" />
             <!-- Only the daemon writes these files; one that fails to parse is a real fault, not a typo. -->
             <Notice v-if="invalid.length > 0" tone="warning">
                 {{ invalid.length }} issue file{{ invalid.length === 1 ? "" : "s" }} couldn't be read:
@@ -127,11 +145,14 @@ const openRun = (conversationId: string): void => host().chat.openSession(conver
                             <!-- The one fact a status cannot carry: this was fixed and it is back. -->
                             <StatusBadge v-if="returned(issue)" variant="warning" label="came back" size="sm" />
                             <template v-if="canShip">
+                                <!-- Busy for as long as the press is in flight, whichever view is mounted; the backend refuses
+                                     a second agent on the row whatever any view says. -->
                                 <Button
                                     label="Investigate"
                                     size="small"
-                                    :disabled="investigate.isPending.value"
-                                    @click="act(() => investigate.mutateAsync(issue.id), `Could not put an agent on that issue.`)"
+                                    :disabled="isInvestigating(issue.id)"
+                                    :loading="isInvestigating(issue.id)"
+                                    @click="investigate(issue)"
                                 />
                                 <Button
                                     label="Resolve"

@@ -50,10 +50,26 @@ export interface IssuesStore {
     readonly setStatus: (id: string, status: IssueStatus, now: number) => Promise<IssueSummary | undefined>;
     // Links the run, moves to investigating, stamps firedAt (escalation's memory).
     readonly noteRun: (id: string, conversationId: string, now: number) => Promise<void>;
+    // Investigate's mark, written BEFORE its agent starts: the row moves to investigating with `conversationId` linked,
+    // as noteRun would, in one step with the check that nobody is on it yet. A row already investigating answers the run
+    // it has instead, and nothing is written. Undefined when there is no such issue.
+    readonly claimRun: (id: string, conversationId: string, now: number) => Promise<RunClaim | undefined>;
+    // Takes a claim back when its agent did not start: the run goes, and the row returns to how `before` had it, unless
+    // something has linked another run to it since.
+    readonly releaseRun: (id: string, conversationId: string, before: ClaimedFrom) => Promise<void>;
     // Stamps firedAt alone, for a wake held for a person: the decision is made, nothing runs yet.
     readonly noteHeld: (id: string) => Promise<void>;
     readonly remove: (id: string) => Promise<boolean>;
 }
+
+// What a claim moved the row from, so a start that failed can put it back.
+export interface ClaimedFrom {
+    readonly status: IssueStatus;
+    readonly statusAt?: number | undefined;
+    readonly firedAt?: number | undefined;
+}
+
+export type RunClaim = { readonly claimed: true; readonly before: ClaimedFrom } | { readonly claimed: false; readonly conversationId: string };
 
 // A file this build cannot read: listed as invalid, never mistaken for an absent group.
 export class UnreadableIssueError extends Error {
@@ -131,6 +147,16 @@ const folded = (existing: Stored, { report, sender, times, now }: RecordInput): 
     }
     return next;
 };
+
+// A run linked to the row: it moves to investigating, and the count it started at is stamped (firedAt), escalation's
+// memory, telling "it came back" apart from "already looked at".
+const linked = (existing: Stored, conversationId: string, now: number): Stored => ({
+    ...existing,
+    status: `investigating`,
+    statusAt: now,
+    firedAt: existing.count,
+    runs: [...(existing.runs ?? []), { conversationId, at: now, atCount: existing.count }].slice(-MAX_RUNS),
+});
 
 /** The inbox under `dir` (the workspace's `.intentic/records/issues`). */
 export const fileIssuesStore = (dir: string): IssuesStore => {
@@ -308,15 +334,44 @@ export const fileIssuesStore = (dir: string): IssuesStore => {
         setStatus: (id, status, now) => change(id, (existing) => ({ ...existing, status, statusAt: now })),
 
         noteRun: async (id, conversationId, now) => {
-            await change(id, (existing) => ({
-                ...existing,
-                status: `investigating`,
-                statusAt: now,
-                // Count when this run started: escalation's memory, telling "it came back" apart from "already looked
-                // at".
-                firedAt: existing.count,
-                runs: [...(existing.runs ?? []), { conversationId, at: now, atCount: existing.count }].slice(-MAX_RUNS),
-            }));
+            await change(id, (existing) => linked(existing, conversationId, now));
+        },
+
+        claimRun: (id, conversationId, now) =>
+            serialize(id, async (): Promise<RunClaim | undefined> => {
+                const existing = await load(id);
+                if (existing === undefined) {
+                    return undefined;
+                }
+                const current = existing.runs?.at(-1);
+                if (existing.status === `investigating` && current !== undefined) {
+                    return { claimed: false, conversationId: current.conversationId };
+                }
+                await save(id, linked(existing, conversationId, now));
+                return { claimed: true, before: { status: existing.status, statusAt: existing.statusAt, firedAt: existing.firedAt } };
+            }),
+
+        releaseRun: async (id, conversationId, before) => {
+            await change(id, (existing) => {
+                const runs = existing.runs ?? [];
+                if (!runs.some((run) => run.conversationId === conversationId)) {
+                    return existing;
+                }
+                const { firedAt: _claimed, runs: _runs, ...rest } = existing;
+                const kept = runs.filter((run) => run.conversationId !== conversationId);
+                // Another run linked since (a wake that opened one) keeps the row investigating, and its stamp.
+                const ours = runs.at(-1)?.conversationId === conversationId;
+                const { statusAt: _moved, ...unstamped } = rest;
+                const firedAt = ours ? before.firedAt : existing.firedAt;
+                const statusAt = ours ? before.statusAt : existing.statusAt;
+                return {
+                    ...unstamped,
+                    ...(ours ? { status: before.status } : {}),
+                    ...(statusAt === undefined ? {} : { statusAt }),
+                    ...(firedAt === undefined ? {} : { firedAt }),
+                    ...(kept.length === 0 ? {} : { runs: kept }),
+                };
+            });
         },
 
         noteHeld: async (id) => {
