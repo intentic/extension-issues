@@ -21,7 +21,7 @@ import {
     useNow,
     vSkeletonSource,
 } from "@intentic/extension-ui";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { host } from "./host";
 import IssueEvidence from "./IssueEvidence.vue";
 import { dismissInvestigationFailure, investigate, investigationFailure, isInvestigating } from "./investigations";
@@ -69,8 +69,17 @@ const dismiss = (notice: NoticeModel): void => {
     }
 };
 
-// One row open at a time, kept as an accordion rather than a list of expanded stacks.
-const opened = ref<string | undefined>(undefined);
+// One row open at a time, kept as an accordion rather than a list of expanded stacks. The Inbox's row opens its bug here
+// (`?issue=`), so a link lands on the row with its evidence.
+const opened = ref<string | undefined>(host().route.query()[`issue`]);
+watch(
+    () => host().route.query()[`issue`],
+    (linked) => {
+        if (linked !== undefined) {
+            opened.value = linked;
+        }
+    },
+);
 const toggle = (id: string, open: boolean): void => {
     opened.value = open ? id : undefined;
 };

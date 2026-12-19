@@ -51,6 +51,12 @@ flowchart LR
 - **`SplitView` and `DisclosureRow` have no default slot.** Body content goes in `#detail` and expanded row
   content in `#below`; a bare child of either is silently dropped, which renders as a heading with nothing
   under it. Both are easy to write and impossible to notice in a diff.
+- **On a host with an Inbox (protocol 2.81.0), its bugs are the Inbox's** (2026-12-19, `src/inboxSource.ts`): an open
+  bug is the owner's move under *Your users*, or under *Other sandboxes* when another sandbox of the account sent it;
+  one being looked at is the agent's; resolved and ignored ones stay on this view only. A row opens this view with the
+  bug's evidence open (`?issue=`), its press is Investigate (the module's own, so a refusal is said in both places), and
+  this view leaves the rail for the Inbox's tile. `api.inbox` is typed in `src/inboxApi.ts` until the pinned
+  `@intentic/extension-api` moves past it, and read as optional, so an older host still draws this view's own tile.
 - **The badge reads from module state, not from the view** (`extension.ts`). A count that only updated while
   somebody was already reading the inbox could never tell them anything — and, since the badge is also what
   seats the rail tile, could never seat it either.
