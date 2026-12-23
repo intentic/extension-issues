@@ -2,6 +2,8 @@
     "$schema": "https://intentic.dev/intentic-extension.schema.json",
     "publisher": "intentic",
     "name": "issues",
+    "title": "Issues",
+    "description": "An inbox for the bugs your users report",
     "version": "2.0.0",
     "category": "work",
     "icon": "exclamation-triangle",
