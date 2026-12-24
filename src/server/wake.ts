@@ -8,8 +8,8 @@ import type { IssuesStore } from "./store.ts";
 // WAKING AN AGENT ON AN ISSUE (2026-11-26): through this extension's own listener source, the way any chat extension's
 // gateway wakes its automations, so the sandbox's scheduler decides, not this backend. The daemon's listener door
 // (POST /listeners/issues/dispatch, reached by the extension that owns the `issues` listener and no other) runs the
-// message through the automation's filters, the owner's admission floor for a stranger's report (the listener declares
-// `strangers: "report"`, held for approval unless the owner says otherwise), the day's ceiling, held wakes and the fire
+// message through the automation's filters, the owner's guardrail for work a stranger starts (the listener declares
+// `strangers: "report"`: run under Comfort, held for approval under Secure), the day's ceiling, held wakes and the fire
 // journal. One thread per issue (`thread` is its fingerprint), so a recurrence continues the conversation the issue
 // already has for a week, and a message while its turn runs goes into that turn.
 //
