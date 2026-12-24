@@ -1,10 +1,11 @@
 import type { AgentRunBooking, AgentRunChoice } from "@intentic/extension-ui";
 import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { host } from "./host";
 import { lookedAt, returned, waitsOnYou } from "./issueText";
+import { failureOf, settled } from "./reads";
 import { type InvestigateAnswer, type InvestigateRequest, investigationTitle, type IssuesList, type IssueSummary, type ListedIssue } from "./wire";
 
 // Bug inbox (.intentic/records/issues/, one file per fingerprint) read from this extension's own backend (src/server),
@@ -59,11 +60,8 @@ export function useIssues() {
     const api = host();
     const queryClient = useQueryClient();
     const spec = issuesQuery();
-    const { data, error, isPending } = useQuery({
-        ...spec,
-        enabled: computed(() => api.sandbox.reachable()),
-        refetchInterval: POLL_MS,
-    });
+    const read = api.sandbox.query({ ...spec, refetchInterval: POLL_MS });
+    const { data } = read.query;
     const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey: spec.queryKey });
 
     const setStatus = useMutation({
@@ -87,10 +85,9 @@ export function useIssues() {
         invalid: computed<string[]>(() => data.value?.invalid ?? []),
         owed: computed<number>(() => owedOf(data.value).owed),
         broken: computed<number>(() => owedOf(data.value).broken),
-        error: computed(() => error.value?.message),
-        // isPending, not isLoading: true even while `enabled` still gates the fetch on the sandbox handshake, so the view
-        // never reads that window as an empty inbox.
-        isPending,
+        error: failureOf(read),
+        // Waiting too while the sandbox handshake still holds the read, so the view never reads that window as an empty inbox.
+        loaded: computed(() => settled(read.loaded.value)),
         setStatus,
         remove,
         start,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IssueSummary } from "./wire";
-import { Code, formatTimestamp, ui } from "@intentic/extension-ui";
+import { Code, formatTimestamp, Section } from "@intentic/extension-ui";
 import { computed } from "vue";
 
 // Evidence panel for one issue row: the most recent occurrence, in full. Fields are ordered by what a reader decides
@@ -22,22 +22,19 @@ const reporter = computed(() => {
 <template>
     <div class="space-y-4 pt-1">
         <!-- What they wrote is shown first, as prose: the only part of this someone chose to say. -->
-        <section v-if="sample.description !== undefined">
-            <h3 :class="ui.sectionLabel(`mb-1`)">What they wrote</h3>
+        <Section v-if="sample.description !== undefined" label="What they wrote" :heading="3">
             <p class="max-w-read whitespace-pre-wrap">{{ sample.description }}</p>
             <!-- Labelled unverified: nobody signed in to submit this, so a name here could be impersonated. -->
             <p v-if="reporter !== ''" class="mt-1 text-sm text-muted">Says they are {{ reporter }} (unverified)</p>
-        </section>
+        </Section>
 
-        <section>
-            <h3 :class="ui.sectionLabel(`mb-1`)">The error</h3>
+        <Section label="The error" :heading="3">
             <p class="max-w-read font-mono text-sm break-words">{{ sample.message }}</p>
             <!-- Clamped, not scrolled: a stack can run to dozens of frames; the clamp still keeps copy working on all of it. -->
             <Code v-if="sample.stack !== undefined" :code="sample.stack" :clamp-lines="14" copyable class="mt-2" />
-        </section>
+        </Section>
 
-        <section v-if="breadcrumbs.length > 0">
-            <h3 :class="ui.sectionLabel(`mb-1`)">Just before it</h3>
+        <Section v-if="breadcrumbs.length > 0" label="Just before it" :heading="3">
             <ol class="space-y-0.5 text-sm">
                 <li v-for="(crumb, index) in breadcrumbs" :key="index" class="flex gap-2">
                     <span class="w-32 shrink-0 text-muted tabular-nums">{{ formatTimestamp(crumb.at) }}</span>
@@ -45,10 +42,9 @@ const reporter = computed(() => {
                     <span class="min-w-0 break-words">{{ crumb.message }}</span>
                 </li>
             </ol>
-        </section>
+        </Section>
 
-        <section v-if="context.length > 0 || sample.userAgent !== undefined">
-            <h3 :class="ui.sectionLabel(`mb-1`)">Where</h3>
+        <Section v-if="context.length > 0 || sample.userAgent !== undefined" label="Where" :heading="3">
             <!-- `grid-cols-facts` is the shared label/value grid class; extensions can't use an inline arbitrary column value. -->
             <dl class="grid grid-cols-facts gap-x-3 gap-y-0.5 text-sm">
                 <template v-if="sample.url !== undefined">
@@ -64,6 +60,6 @@ const reporter = computed(() => {
                     <dd class="min-w-0 break-words">{{ value }}</dd>
                 </template>
             </dl>
-        </section>
+        </Section>
     </div>
 </template>
