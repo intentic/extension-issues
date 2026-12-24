@@ -1,4 +1,4 @@
-import type { IssueStatus, IssueSummary } from "./wire";
+import type { IssueStatus, IssueSummary, ListedIssue } from "./wire";
 
 // Wording and arithmetic the inbox reads by, kept out of the view so it's testable without mounting anything.
 
@@ -33,14 +33,12 @@ export const whereWords = (issue: IssueSummary): string =>
         .filter((part) => part !== undefined)
         .join(` · `);
 
-// Primary action per row: an unlooked-at issue offers to start a turn; one already being worked offers its existing run
-// instead of a second one.
-export const primaryAction = (issue: IssueSummary): { kind: `investigate` } | { kind: `open`; conversationId: string } => {
-    const latest = issue.runs?.at(-1);
-    return issue.status === `investigating` && latest !== undefined
-        ? { kind: `open`, conversationId: latest.conversationId }
-        : { kind: `investigate` };
-};
+// Whether an agent is on the issue now. One put on it that ended, or whose fix landed, is not: the bug waits on the reader
+// again, to put it back on or to resolve.
+export const lookedAt = (issue: ListedIssue): boolean => issue.status === `investigating` && issue.agent?.ongoing === true;
+
+// Whether the issue waits on the reader: one nobody was put on, or one whose agent is done with it.
+export const waitsOnYou = (issue: ListedIssue): boolean => issue.status === `open` || (issue.status === `investigating` && !lookedAt(issue));
 
 // Short reference a person can quote back ("filed as 4f3a1b2c"); half the digest, plenty to find it again.
 export const shortId = (id: string): string => id.slice(0, 8);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { IssueReport, IssueSummary } from "../wire.ts";
 import { ACCOUNT_REPORTS_ID, accountReports } from "./account.ts";
-import type { AutomationFire, PublicRouteVerification } from "./api.ts";
+import type { AutomationFire, PublicRouteVerification } from "@intentic/extension-api";
 import { intakeRoutes } from "./intake.ts";
 import type { Intake, Intakes } from "./intakes.ts";
 import type { InstallsStore } from "./installs.ts";

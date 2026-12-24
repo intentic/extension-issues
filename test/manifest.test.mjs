@@ -98,5 +98,5 @@ test(`its report routes honour an intake's keyFromBrowsers, and what a page load
     assert.equal(routes.get(`sdk.js`)?.dailyMax, `none`);
     assert.equal(routes.get(`*/config`)?.dailyMax, `none`);
     assert.equal(routes.get(`*/report`)?.dailyMax, 100_000);
-    assert.match(manifest.engines.intentic, /^\^2\.54\./u);
+    assert.match(manifest.engines.intentic, /^\^2\.92\./u);
 });

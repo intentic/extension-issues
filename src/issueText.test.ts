@@ -1,8 +1,8 @@
-import type { IssueSummary } from "./wire";
+import type { IssueAgent, ListedIssue } from "./wire";
 import { expect, test } from "vitest";
-import { primaryAction, returned, shortId, statusBadge, timesWords, whereWords } from "./issueText";
+import { lookedAt, returned, shortId, statusBadge, timesWords, waitsOnYou, whereWords } from "./issueText";
 
-const issue = (over: Partial<IssueSummary> = {}): IssueSummary => ({
+const issue = (over: Partial<ListedIssue> = {}): ListedIssue => ({
     id: "4f3a1b2c9d8e7f60",
     kind: "crash",
     title: "TypeError: x is not a function",
@@ -42,21 +42,15 @@ test("the sub-line names where it broke, and omits what it does not know", () =>
     expect(whereWords(issue())).toBe("");
 });
 
-test("a row being worked on offers its run rather than another turn", () => {
-    expect(primaryAction(issue())).toEqual({ kind: "investigate" });
-    expect(
-        primaryAction(
-            issue({
-                status: "investigating",
-                runs: [
-                    { conversationId: "old", at: 1, atCount: 1 },
-                    { conversationId: "latest", at: 2, atCount: 4 },
-                ],
-            }),
-        ),
-    ).toEqual({ kind: "open", conversationId: "latest" });
-    // No run recorded while investigating (still queued) falls back to offering one.
-    expect(primaryAction(issue({ status: "investigating" }))).toEqual({ kind: "investigate" });
+test("a bug is looked at only while its agent is still on it; one whose agent ended or landed waits on the reader again", () => {
+    const on = (stance: IssueAgent["stance"], ongoing: boolean) =>
+        issue({ status: "investigating", agent: { conversationId: "c1", stance, ongoing, label: stance, hint: "" } });
+    expect([lookedAt(on("working", true)), waitsOnYou(on("working", true))]).toEqual([true, false]);
+    expect([lookedAt(on("ended", false)), waitsOnYou(on("ended", false))]).toEqual([false, true]);
+    expect([lookedAt(on("landed", false)), waitsOnYou(on("landed", false))]).toEqual([false, true]);
+    // Its conversation was archived: nobody is on it.
+    expect(waitsOnYou(issue({ status: "investigating" }))).toBe(true);
+    expect([waitsOnYou(issue()), waitsOnYou(issue({ status: "resolved" }))]).toEqual([true, false]);
 });
 
 test("the short reference is short enough to read out and long enough to find", () => {

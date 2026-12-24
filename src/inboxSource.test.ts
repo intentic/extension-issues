@@ -1,11 +1,11 @@
-import type { IssueSummary } from "./wire";
+import type { ListedIssue } from "./wire";
 import { expect, test } from "vitest";
 import { findingOf, findingsOf } from "./inboxSource";
 
 // The open bugs as the host Inbox's findings: an open one is the reader's move, one being looked at the agent's, and what
 // was dealt with stays on this view only.
 
-const issue = (over: Partial<IssueSummary> = {}): IssueSummary => ({
+const issue = (over: Partial<ListedIssue> = {}): ListedIssue => ({
     id: "4f3a1b2c9d8e7f60",
     kind: "crash",
     title: "TypeError: x is not a function",
@@ -20,7 +20,7 @@ const issue = (over: Partial<IssueSummary> = {}): IssueSummary => ({
 });
 
 test("an open crash is the reader's move, a warning, with Investigate on it", () => {
-    expect(findingOf(issue())).toMatchObject({ facet: "users", where: "app.example.com", move: "you", owes: "3×", severity: "warning", since: 2_000, fix: { label: "Investigate", loud: false } });
+    expect(findingOf(issue())).toMatchObject({ facet: "users", where: "app.example.com", move: "you", owes: "3×", severity: "warning", since: 2_000, fix: { label: "Investigate", role: "issues-investigate", loud: false } });
 });
 
 test("a fix that did not hold is the loudest row, and a report another sandbox sent is filed under sandboxes", () => {
@@ -35,7 +35,8 @@ test("one being looked at is the agent's, and what was resolved or ignored is le
         invalid: [],
         issues: [
             issue({ id: "a" }),
-            issue({ id: "b", status: "investigating", runs: [{ conversationId: "c2", at: 5, atCount: 3 }] }),
+            issue({ id: "b", status: "investigating", agent: { conversationId: "c2", stance: "working", ongoing: true, label: "Working on it", hint: "" } }),
+            issue({ id: "e", status: "investigating", agent: { conversationId: "c3", stance: "ended", ongoing: false, label: "Gave it back", hint: "" } }),
             issue({ id: "c", status: "resolved" }),
             issue({ id: "d", status: "ignored" }),
         ],
@@ -43,5 +44,7 @@ test("one being looked at is the agent's, and what was resolved or ignored is le
     expect(findingsOf(list).map((finding) => [finding.id, finding.move, finding.agent?.conversationId, finding.fix?.label])).toEqual([
         ["a", "you", undefined, "Investigate"],
         ["b", "agent", "c2", undefined],
+        // Its agent ended without a fix: the reader's again, with the press back on it.
+        ["e", "you", "c3", "Investigate"],
     ]);
 });

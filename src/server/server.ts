@@ -1,10 +1,10 @@
 import { join } from "node:path";
-import type { ExtensionServerApi } from "@intentic/extension-api";
+import type { ExtensionServerApi, ServerActivation } from "@intentic/extension-api";
+import { INVESTIGATE_JOB } from "../wire.ts";
 import { ACCOUNT_REPORT_HANDLER, accountReports } from "./account.ts";
-import type { IssuesServerApi, ServerActivation } from "./api.ts";
 import { intakeRoutes } from "./intake.ts";
 import { daemonIntakes } from "./intakes.ts";
-import { fileInstallsStore } from "./installs.ts";
+import { installsStore } from "./installs.ts";
 import { issuesRoutes } from "./routes.ts";
 import { fileIssuesStore, ISSUES_DIR } from "./store.ts";
 import { wakeOn } from "./wake.ts";
@@ -17,31 +17,30 @@ import { wakeOn } from "./wake.ts";
 // - the listener door, which wakes an intake's automation through this extension's `issues` source, held to the owner's
 //   floor for a stranger's report (wake.ts);
 // - the fires door, through which account routing hands over a report another sandbox of the account sent (account.ts);
-// - /x/intentic.issues for the views, Investigate starting its turn as the person who pressed it (routes.ts).
+// - /x/intentic.issues for the views, Investigate putting an agent on a bug as the person who pressed it (routes.ts), and
+//   the roster saying how that agent stands (agents.ts).
 // The inbox stays where the daemon kept it, `.intentic/records/issues/`, so a sandbox keeps its groups.
 
 const HEALTH_EVERY_MS = 10 * 60_000;
 
-export const activateServer = (host: ExtensionServerApi): ServerActivation => {
-    // SAFETY: the host this runs in is at least 2.53.0 (`engines.intentic`), whose api carries the members api.ts types
-    // ahead of the published SDK.
-    const api = host as unknown as IssuesServerApi;
+export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const now = Date.now;
     const store = fileIssuesStore(join(api.workspaceRoot, ISSUES_DIR));
-    const installs = fileInstallsStore(api.workspaceRoot, api.log);
+    const installs = installsStore(api, api.log);
+    // No `owed`: a stranger's words are behind every bug here, so nothing starts without a press but the owner's automation.
+    const desk = api.problems.source({ job: INVESTIGATE_JOB });
+    const roster = async () => (await api.daemon.rpc.agents.list()).agents;
     const intakes = daemonIntakes(api.daemon, now);
     const filing = {
         store,
         log: api.log,
         now,
         wake: (intake: Parameters<typeof wakeOn>[1], issue: Parameters<typeof wakeOn>[2], why: Parameters<typeof wakeOn>[3], origin: string | undefined) =>
-            wakeOn({ daemon: api.daemon, store, log: api.log }, intake, issue, why, origin),
+            wakeOn({ desk, store }, intake, issue, why, origin),
     };
 
     api.publicRoutes.serve(intakeRoutes({ ...filing, intakes, installs, extensionDir: api.extensionDir }));
-    api.routes.mount(
-        issuesRoutes({ store, intakes, installs, caller: (request) => api.caller(request), asCaller: (caller) => api.daemon.asCaller(caller), now }),
-    );
+    api.routes.mount(issuesRoutes({ store, intakes, installs, desk, roster, caller: (request) => api.caller(request), now }));
     const fires = api.automations.onFire(ACCOUNT_REPORT_HANDLER, accountReports({ ...filing, intakes }));
 
     // The host asks every 30 seconds; reading every group that often is not worth what it says, so the answer is kept
@@ -57,6 +56,7 @@ export const activateServer = (host: ExtensionServerApi): ServerActivation => {
     return {
         deactivate: async () => {
             fires.dispose();
+            desk.dispose();
             await installs.flush();
         },
         // Every file in the inbox must read back as an issue, or a crash silently stops being counted: this backend is

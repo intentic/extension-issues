@@ -1,5 +1,5 @@
+import type { AutomationFire } from "@intentic/extension-api";
 import { AccountReportFiledSchema, ISSUES_DAILY_MAX_DEFAULT } from "../wire.ts";
-import type { AutomationFire } from "./api.ts";
 import { dailyLimits, fileArrival, type FilingDeps } from "./intake.ts";
 import type { Intakes } from "./intakes.ts";
 

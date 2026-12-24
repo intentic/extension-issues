@@ -78,6 +78,15 @@ test("a run is linked, stamps the count it started at, and moves the row to bein
     expect(issue?.runs).toEqual([{ conversationId: "bug-bugs-abc123", at: 2_000, atCount: 2 }]);
 });
 
+test("an attempt carried on is the run it was, not a second one", async () => {
+    const { store } = tempStore();
+    await store.record(arriving());
+    await store.noteRun("abc123", "bug-abc123", 2_000);
+    await store.noteRun("abc123", "woken", 3_000);
+    await store.noteRun("abc123", "bug-abc123", 4_000);
+    expect((await store.read("abc123"))?.runs?.map((run) => [run.conversationId, run.at])).toEqual([["woken", 3_000], ["bug-abc123", 4_000]]);
+});
+
 // A resolved group that recurs reopens and re-escalates from scratch; waiting for the old count to grow by ten more
 // would swallow the recurrence that long.
 test("a resolved issue that happens again reopens and escalates at once; an ignored one stays ignored", async () => {
@@ -153,12 +162,12 @@ test("a file that does not read as an issue is listed as invalid, not dropped", 
     expect(await store.list()).toMatchObject({ issues: [{ id: "abc123" }], invalid: ["broken.json"] });
 });
 
-// A held wake is a decision with nothing running yet: escalation's memory moves, the row stays where it stood.
-test("a held wake stamps the count it was decided at and leaves the status alone", async () => {
+// A wake is a decision with nothing running yet: escalation's memory moves, the row stays where it stood.
+test("a wake stamps the count it was decided at and leaves the status alone", async () => {
     const { store } = tempStore();
     await store.record(arriving());
     await store.record(arriving({ now: 1_001 }));
-    await store.noteHeld("abc123");
+    await store.noteWoken("abc123");
     expect(await store.read("abc123")).toMatchObject({ status: "open", firedAt: 2 });
     expect((await store.read("abc123"))?.runs).toBeUndefined();
 });

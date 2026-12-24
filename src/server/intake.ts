@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { PublicRouteVerification } from "@intentic/extension-api";
 import { type IssueIngest, IssueIngestSchema, type IssuePublicConfig, type IssueReport, type IssueSender, ISSUES_DAILY_MAX_DEFAULT, ISSUES_ESCALATE_AFTER_DEFAULT } from "../wire.ts";
-import type { PublicRouteVerification } from "./api.ts";
 import { fingerprintOf } from "./fingerprint.ts";
 import { type Intake, type Intakes, wakeWanted } from "./intakes.ts";
 import type { InstallsStore } from "./installs.ts";

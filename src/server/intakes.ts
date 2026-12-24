@@ -1,6 +1,6 @@
+import type { ExtensionServerApi } from "@intentic/extension-api";
 import { z } from "zod";
 import { type IssuesConfig, IssuesConfigSchema } from "../wire.ts";
-import type { DaemonDoors } from "./api.ts";
 
 // THE INTAKES: the automations listening on this extension's `issues` source, each one door on a site or an app. Their
 // settings live on the automation itself (its `issues` field, and the trigger's `allowedOrigins`), which the owner edits
@@ -54,7 +54,7 @@ export interface Intakes {
 const FRESH_MS = 5_000;
 
 /** The intakes as the daemon lists them, re-read once they are a few seconds old. */
-export const daemonIntakes = (daemon: DaemonDoors, now: () => number = Date.now): Intakes => {
+export const daemonIntakes = (daemon: Pick<ExtensionServerApi[`daemon`], `json`>, now: () => number = Date.now): Intakes => {
     let cached: { readonly at: number; readonly intakes: Promise<readonly Intake[]> } | undefined;
     const read = async (): Promise<readonly Intake[]> =>
         AutomationsSchema.parse(await daemon.json(`/automations`)).automations.flatMap((automation) =>

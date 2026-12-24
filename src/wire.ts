@@ -1,3 +1,5 @@
+import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
+import type { FixStanceKind } from "@intentic/sandbox-contract/state/fix-stance";
 import { z } from "zod";
 
 // THE INBOX'S OWN SHAPES (2026-11-26). The inbox (.intentic/records/issues/, one file per fingerprint) left the
@@ -55,7 +57,8 @@ export const IssueIngestSchema = z.object({
 });
 export type IssueIngest = z.infer<typeof IssueIngestSchema>;
 
-// `investigating` is set only when a turn actually starts (a wake, or Investigate); never settable by a click.
+// `investigating` is set only when a turn actually starts (a wake, or Investigate); never settable by a click. It says an
+// agent was put on the issue, not that one is on it now: that is the agent's own state (`IssueAgent`).
 export const IssueStatusSchema = z.enum([`open`, `investigating`, `resolved`, `ignored`]);
 export type IssueStatus = z.infer<typeof IssueStatusSchema>;
 
@@ -110,22 +113,46 @@ export const IssueSchema = z.object({
 export type Issue = z.infer<typeof IssueSchema>;
 export type IssueSummary = Issue & { readonly id: string };
 
+// The agent last put on an issue, as the sandbox's roster has it now; gone once its conversation is archived.
+export interface IssueAgent {
+    readonly conversationId: string;
+    readonly stance: FixStanceKind;
+    // Still in play: working, waiting on a person, or holding a fix to review.
+    readonly ongoing: boolean;
+    readonly label: string;
+    readonly hint: string;
+}
+
+// An issue as the list answers it: an `investigating` one with who is on it.
+export type ListedIssue = IssueSummary & { readonly agent?: IssueAgent | undefined };
+
 // `invalid`: nothing but this backend (and the daemon before it) writes these files, so one that fails to parse is worth
 // surfacing, not skipping.
 export interface IssuesList {
-    readonly issues: IssueSummary[];
+    readonly issues: ListedIssue[];
     readonly invalid: string[];
 }
 
 // The triage a person may set; `investigating` is not among them.
 export const IssueStatusInputSchema = z.object({ status: z.enum([`open`, `resolved`, `ignored`]) });
 
-// What Investigate answers: the run it started, or, with `already`, the one somebody had already put on the issue.
+// Investigate as the run button presses it: a model picked at the caret, the verb over an earlier attempt, and the booking
+// of a spent allowance's reopen.
+export const InvestigateRequestSchema = z.object({
+    pick: AgentRunPickSchema,
+    mode: z.enum([`continue`, `start-over`]).optional(),
+    sendAt: z.number().int().positive().optional(),
+    sendAtReopen: z.boolean().optional(),
+});
+export type InvestigateRequest = z.infer<typeof InvestigateRequestSchema>;
+
+// What Investigate answers: the conversation of the agent it put on the issue, or of the one already on it.
 export interface InvestigateAnswer {
-    readonly ok: true;
     readonly conversationId: string;
-    readonly already?: true;
 }
+
+// The job an investigation runs as (`contributes.modelRoles`): its place on the model ladder is the owner's.
+export const INVESTIGATE_JOB = `issues-investigate`;
 
 // The title an Investigate run wears on the agents board: the backend names the turn with it, and the view's launch
 // card stands in under the same words, so the one hands over to the other.

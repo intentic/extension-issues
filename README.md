@@ -20,7 +20,7 @@ flowchart LR
     wake -->|"/listeners/issues/dispatch"| agent["the intake's automation<br/>held to the bug-report floor"]
     view["Issues view"] -->|"/x/intentic.issues"| routes["routes.ts"]
     routes --> store
-    routes -->|"Investigate: POST /agent as the presser"| agent2["a turn as that person"]
+    routes -->|"Investigate: api.problems as the presser"| agent2["one agent per bug"]
 ```
 
 ## What this page is, and is not
@@ -54,30 +54,27 @@ flowchart LR
 - **On a host with an Inbox (protocol 2.81.0), its bugs are the Inbox's** (2026-12-19, `src/inboxSource.ts`): an open
   bug is the owner's move under *Your users*, or under *Other sandboxes* when another sandbox of the account sent it;
   one being looked at is the agent's; resolved and ignored ones stay on this view only. A row opens this view with the
-  bug's evidence open (`?issue=`), its press is Investigate (the module's own, so a refusal is said in both places), and
-  this view leaves the rail for the Inbox's tile. `api.inbox` is typed in `src/inboxApi.ts` until the pinned
-  `@intentic/extension-api` moves past it, and read as optional, so an older host still draws this view's own tile.
+  bug's evidence open (`?issue=`), its press is Investigate, and this view leaves the rail for the Inbox's tile.
 - **The badge reads from module state, not from the view** (`extension.ts`). A count that only updated while
   somebody was already reading the inbox could never tell them anything — and, since the badge is also what
   seats the rail tile, could never seat it either.
-- **Ten-minute poll, not one.** Every way the number changes is a write under `.intentic/records/issues/`, and
-  the manifest's `contributes.files` binding pushes those. The interval is only the frame nobody delivered.
+- **A report is pushed, an agent's change is polled.** Every report is a write under `.intentic/records/issues/`, which the
+  manifest's `contributes.files` binding pushes. How the agent on a bug stands is the sandbox's roster, which no file says,
+  so the list is read again every minute.
 - **Starting a turn is the maintainer floor**, and so is changing a row: the backend checks the caller the sandbox
   vouches for (`api.caller`), as the daemon's routes did. Below it the page is a read, which is exactly what a viewer is
-  for. Investigate starts the turn *as the person who pressed it* (`api.daemon.asCaller`), held to their access, with
-  the intake's own prompt and the issue's brief (`why: "asked"`).
-- **One investigator per bug, whoever presses and from wherever** (2026-12-16). The backend marks the row
-  `investigating`, with the run linked, *before* it asks the sandbox for the agent, one press at a time per issue, and
-  answers a press on a row already being looked at with that run (`already: true`) instead of starting another. A
-  refused start takes the mark back. The view's press lives in `src/investigations.ts`, module state per sandbox, and
-  goes through the agents board's launch card (`api.chat.launchAgent`), so leaving the inbox before the answer neither
-  loses the refusal nor re-arms the button. Before, the only guard was the view's own busy state, and a return or a
-  second window started a second agent on the same bug.
+  for. Investigate puts an agent on the bug *as the person who pressed it*, held to their access, with the intake's own
+  prompt and the issue's brief (`why: "asked"`), as the *Bug investigations* job on Sandbox ▸ Agent ▸ Jobs.
+- **One investigator per bug, whoever presses and from wherever.** That is the sandbox's rule, not this extension's
+  (`api.problems`, extension API 2.92): a press while an agent is on the bug opens that agent, one after it ended carries on
+  in the same conversation or starts over, and each runs in its own worktree. The row keeps only which conversation was put
+  on it; whether anyone is on it now is read off the roster each time (`src/server/agents.ts`), so a run that failed gives
+  the row back. Until 2026-12-24 the backend claimed and released the row itself, and a failed run kept it for good.
 
 ## The backend
 
 - **The public door** (`contributes.publicRoutes`, `src/server/intake.ts`): `sdk.js`, the reporter a page loads;
-  `<intake>/config`, its settings, which also records which sites loaded it (`.intentic/records/issue-installs.json`);
+  `<intake>/config`, its settings, which also records which sites loaded it (`installs.json` in the extension's own state);
   `<intake>/report`; and `<intake>/written`, the same report behind a proof of work, for an intake that asks one of a
   person's written report (never of a crash, which fires from a dying page). The sandbox checks, before the backend
   hears a call: the intake exists on this source and is on, a browser's Origin is on its allowed sites or an app with
@@ -89,9 +86,8 @@ flowchart LR
 - **The wake** (`src/server/wake.ts`) is a message on this extension's own listener (`POST /listeners/issues/dispatch`,
   reached by the extension that owns the `issues` listener and no other), one thread per issue, with the brief in
   `extra`, naming the intake it came through (`automationId`), so that intake's automation alone hears it. The
-  scheduler applies the automation's filters, the owner's floor, the day's ceiling and held wakes. The turn it opens is
-  linked on the row, and so is the conversation a wake held for a person will run in, which the held frame names
-  (`heldWake`); either stamps the count it was decided at, escalation's memory.
+  scheduler applies the automation's filters, the owner's floor, the day's ceiling and held wakes. The count is stamped as
+  the wake is sent, escalation's memory, and the conversation it opens, or will run in once a person lets it, is linked.
 - **Account reports** (`src/server/account.ts`): a report another sandbox of the owner's account sends about a project
   this one claims is admitted by the daemon (the platform's pass) and handed here through the fires door
   (`permissions.fires: account-report`), which only the daemon reaches, so its sender is the platform's word. It files
@@ -102,8 +98,8 @@ flowchart LR
 The four behaviours the move first could not keep came back with extension API 2.54.0 (2026-11-26), each a door or
 listener option the sandbox enforces for any extension: `keyFromBrowsers` on the report routes (read off the intake's
 trigger, where the sandbox moved a stored `issues.keyFromBrowsers`), no daily count on what a page loads, a message
-naming its intake, and a held wake naming its conversation. The manifest asks for `^2.54.0`, so an older sandbox
-refuses it rather than running it without them.
+naming its intake, and a held wake naming its conversation. The manifest asks for `^2.92.0`, which brought
+`api.problems`, so an older sandbox refuses it rather than running it without them.
 
 ## Commands
 
@@ -120,8 +116,8 @@ vue-tsc --noEmit
 - [src/server/store.ts](src/server/store.ts): the inbox, one file per fingerprint, in the daemon's layout.
 - [src/server/wake.ts](src/server/wake.ts): waking the intake's agent through the `issues` listener.
 - [src/IssuesView.vue](src/IssuesView.vue): the inbox — three sections, in the order they owe a decision.
-- [src/useIssues.ts](src/useIssues.ts): the query and the two triage mutations, against the backend.
-- [src/investigations.ts](src/investigations.ts): Investigate's press, held by the module so it outlives the view.
+- [src/useIssues.ts](src/useIssues.ts): the query, triage and Investigate, against the backend.
+- [src/IssueAgentControl.vue](src/IssueAgentControl.vue): who is on a bug, and the press that puts an agent on it.
 
 ## Building and publishing
 

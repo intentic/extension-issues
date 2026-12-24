@@ -14,7 +14,7 @@ test(`the backend serves its public door, mounts its routes and takes only the f
     const served = {};
     const fires = [];
     const api = {
-        apiVersion: `2.53.0`,
+        apiVersion: `2.92.0`,
         workspaceRoot: await mkdtemp(join(tmpdir(), `issues-activate-`)),
         extensionDir: new URL(`..`, import.meta.url).pathname,
         stateDir: await mkdtemp(join(tmpdir(), `issues-state-`)),
@@ -29,7 +29,17 @@ test(`the backend serves its public door, mounts its routes and takes only the f
             },
         },
         caller: () => undefined,
-        daemon: { request: async () => new Response(`{}`), json: async () => ({ automations: [] }), asCaller: () => ({}) },
+        document: (_path, { fallback }) => {
+            let value = fallback();
+            return { read: async () => value, update: async (change) => (value = change(value)) };
+        },
+        problems: {
+            source: ({ job }) => {
+                assert.ok(manifest.contributes.modelRoles.some(({ id }) => id === job), `job "${job}" is not declared in contributes.modelRoles`);
+                return { start: async () => ({ kind: `refused`, reason: `not here` }), wake: async () => undefined, dispose: () => {} };
+            },
+        },
+        daemon: { json: async () => ({ automations: [] }), rpc: { agents: { list: async () => ({ agents: [] }) } } },
     };
     const activation = await activateServer(api);
     assert.deepEqual(fires, [`account-report`]);

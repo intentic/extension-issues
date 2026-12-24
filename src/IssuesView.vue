@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { roleAtLeast } from "@intentic/sandbox-contract";
-import type { IssueSummary } from "./wire";
+import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
+import type { InvestigateRequest, IssueSummary, ListedIssue } from "./wire";
 import {
     Button,
     ConfirmDialog,
@@ -23,16 +23,16 @@ import {
 } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
 import { host } from "./host";
+import IssueAgentControl from "./IssueAgentControl.vue";
 import IssueEvidence from "./IssueEvidence.vue";
-import { dismissInvestigationFailure, investigate, investigationFailure, isInvestigating } from "./investigations";
-import { primaryAction, returned, shortId, statusBadge, timesWords, whereWords } from "./issueText";
+import { lookedAt, returned, shortId, statusBadge, timesWords, waitsOnYou, whereWords } from "./issueText";
 import { useIssues } from "./useIssues";
 
 // Issue reports from your own users, grouped by fingerprint: one row per bug with a count, not one per event. This page
 // only triages (investigate/resolve/ignore/reopen/forget); the daemon creates reports. Evidence lives under the row,
 // not on another page.
 
-const { issues, invalid, isPending, error: listError, setStatus, remove } = useIssues();
+const { issues, invalid, isPending, error: listError, setStatus, remove, start } = useIssues();
 const now = useNow();
 const { notice: actionError, run } = useAsyncAction();
 
@@ -45,29 +45,17 @@ const listNotice = computed<NoticeModel | undefined>(() =>
     listError.value === undefined ? undefined : { tone: `danger`, title: `Couldn't read your issues.`, detail: listError.value },
 );
 // Starting a turn is the ship tier, the same floor as the routes; below it the page is read-only.
-const canShip = computed(() => roleAtLeast(host().sandbox.role(), `maintainer`));
+const canShip = computed(() => tierAtLeast(host().sandbox.role(), `maintainer`));
 
-const openIssues = computed(() => issues.value.filter((issue) => issue.status === `open`));
-const working = computed(() => issues.value.filter((issue) => issue.status === `investigating`));
+const openIssues = computed(() => issues.value.filter(waitsOnYou));
+const working = computed(() => issues.value.filter(lookedAt));
 const settled = computed(() => issues.value.filter((issue) => issue.status === `resolved` || issue.status === `ignored`));
 const isEmpty = computed(() => issues.value.length === 0 && invalid.value.length === 0);
 
-// Investigate's refusals are the module's (investigations.ts), so one said after the reader left is still here on return,
-// for as long as its row still offers Investigate.
-const INVESTIGATE_KEY = `investigate:`;
-const investigateNotices = computed<NoticeModel[]>(() =>
-    openIssues.value.flatMap((issue) => {
-        const failure = investigationFailure(issue.id);
-        return failure === undefined
-            ? []
-            : [{ tone: `danger`, title: `Could not put an agent on “${issue.title}”.`, detail: failure, key: `${INVESTIGATE_KEY}${issue.id}` }];
-    }),
-);
-const dismiss = (notice: NoticeModel): void => {
-    if (notice.key?.startsWith(INVESTIGATE_KEY) === true) {
-        dismissInvestigationFailure(notice.key.slice(INVESTIGATE_KEY.length));
-    }
-};
+// The bug an Investigate from here is under way on, until its agent has started: one press at a time. A refusal is said by
+// the launch card the press opened (useIssues.ts), not here.
+const starting = computed(() => (start.isPending.value ? start.variables.value?.issue.id : undefined));
+const investigate = (issue: ListedIssue, request: InvestigateRequest): void => start.mutate({ issue, request });
 
 // One row open at a time, kept as an accordion rather than a list of expanded stacks. The Inbox's row opens its bug here
 // (`?issue=`), so a link lands on the row with its evidence.
@@ -97,9 +85,6 @@ const forget = (issue: IssueSummary): void => {
     discarding.value = undefined;
     act(() => remove.mutateAsync(issue.id), `Could not forget that issue.`);
 };
-
-// Opens the run already in progress on a bug instead of starting a second one on it.
-const openRun = (conversationId: string): void => host().chat.openSession(conversationId);
 </script>
 
 <template>
@@ -108,7 +93,6 @@ const openRun = (conversationId: string): void => host().chat.openSession(conver
         <!-- Above the split, not inside it: a failed read isn't about any one row. -->
         <template #strips>
             <NoticeStack :of="[actionError, listNotice]" />
-            <NoticeStack :of="investigateNotices" dismiss-label="Dismiss" @dismiss="dismiss" />
             <!-- Only the daemon writes these files; one that fails to parse is a real fault, not a typo. -->
             <Notice v-if="invalid.length > 0" tone="warning">
                 {{ invalid.length }} issue file{{ invalid.length === 1 ? "" : "s" }} couldn't be read:
@@ -153,16 +137,8 @@ const openRun = (conversationId: string): void => host().chat.openSession(conver
                             >
                             <!-- The one fact a status cannot carry: this was fixed and it is back. -->
                             <StatusBadge v-if="returned(issue)" variant="warning" label="came back" size="sm" />
+                            <IssueAgentControl :issue="issue" :busy="starting" :can-ship="canShip" @investigate="investigate" />
                             <template v-if="canShip">
-                                <!-- Busy for as long as the press is in flight, whichever view is mounted; the backend refuses
-                                     a second agent on the row whatever any view says. -->
-                                <Button
-                                    label="Investigate"
-                                    size="small"
-                                    :disabled="isInvestigating(issue.id)"
-                                    :loading="isInvestigating(issue.id)"
-                                    @click="investigate(issue)"
-                                />
                                 <Button
                                     label="Resolve"
                                     size="small"
@@ -197,13 +173,7 @@ const openRun = (conversationId: string): void => host().chat.openSession(conver
                     >
                         <template #control>
                             <span class="text-sm text-muted tabular-nums">{{ timesWords(issue.count) }}</span>
-                            <Button
-                                v-if="canShip && primaryAction(issue).kind === `open`"
-                                label="Open the run"
-                                size="small"
-                                severity="secondary"
-                                @click="openRun((primaryAction(issue) as { conversationId: string }).conversationId)"
-                            />
+                            <IssueAgentControl :issue="issue" :busy="starting" :can-ship="canShip" @investigate="investigate" />
                             <Button
                                 v-if="canShip"
                                 label="Resolve"
