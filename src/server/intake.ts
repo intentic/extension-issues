@@ -39,9 +39,12 @@ export const publicConfigOf = (intake: Intake): IssuePublicConfig => ({
     antiBot: intake.config.antiBot ?? `off`,
 });
 
+// What the door proved of a call, with the caller's network, which the SDK this is built against does not name yet.
+export type Verified = PublicRouteVerification & { readonly network?: string | undefined };
+
 export interface FilingDeps {
     readonly store: IssuesStore;
-    readonly wake: (intake: Intake, issue: Awaited<ReturnType<IssuesStore[`record`]>>[`issue`], why: `new` | `recurring`, origin: string | undefined) => Promise<void>;
+    readonly wake: (intake: Intake, issue: Awaited<ReturnType<IssuesStore[`record`]>>[`issue`], why: `new` | `recurring`, origin: string | undefined, network?: string) => Promise<void>;
     readonly log: (message: string) => void;
     readonly now: () => number;
 }
@@ -54,6 +57,8 @@ export interface Arrival {
     readonly scope: string;
     readonly report: IssueReport;
     readonly origin?: string | undefined;
+    // The network a browser's report came from, as the sandbox's hash of it (extension API 2.96.0; absent before).
+    readonly network?: string | undefined;
     readonly sender?: IssueSender | undefined;
     readonly times?: number | undefined;
 }
@@ -76,7 +81,7 @@ export const fileArrival = async (deps: FilingDeps, arrival: Arrival): Promise<s
     // still lands in the inbox.
     const { intake } = arrival;
     if (intake !== undefined && wakeWanted(intake, arrival.report.kind, arrival.origin) && (outcome.fresh || outcome.escalated)) {
-        void deps.wake(intake, outcome.issue, outcome.fresh ? `new` : `recurring`, arrival.origin).catch((error: unknown) => {
+        void deps.wake(intake, outcome.issue, outcome.fresh ? `new` : `recurring`, arrival.origin, arrival.network).catch((error: unknown) => {
             deps.log(`waking an agent on issue ${id} (intake ${intake.id}) failed: ${error instanceof Error ? error.message : String(error)}`);
         });
     }
@@ -145,7 +150,7 @@ export const intakeRoutes = (deps: IntakeDeps) => {
 
     // An intake's settings for its embed; also the install probe, since every page load asks for them. The door checks no
     // Origin on this route, so the probe hears a site that is not on the list too, the panel's most useful case.
-    const config = async (intake: Intake, verified: PublicRouteVerification): Promise<Response> => {
+    const config = async (intake: Intake, verified: Verified): Promise<Response> => {
         const { origin } = verified;
         const allowed = origin === undefined || intake.allowedOrigins.includes(origin);
         if (origin !== undefined) {
@@ -154,7 +159,7 @@ export const intakeRoutes = (deps: IntakeDeps) => {
         return allowed ? json(publicConfigOf(intake)) : json({ error: `origin not allowed` }, 403);
     };
 
-    const report = async (intake: Intake, request: Request, verified: PublicRouteVerification, proven: boolean): Promise<Response> => {
+    const report = async (intake: Intake, request: Request, verified: Verified, proven: boolean): Promise<Response> => {
         const body = await ingestOf(request);
         if (body instanceof Response) {
             return body;
@@ -170,11 +175,11 @@ export const intakeRoutes = (deps: IntakeDeps) => {
         if (overDaily(intake.id, intake.config.dailyReportMax ?? ISSUES_DAILY_MAX_DEFAULT)) {
             return json({ error: `this intake has reached today's limit` }, 429);
         }
-        const id = await fileArrival(deps, { intake, automationId: intake.id, scope: intake.id, report: body.report, origin: verified.origin });
+        const id = await fileArrival(deps, { intake, automationId: intake.id, scope: intake.id, report: body.report, origin: verified.origin, network: verified.network });
         return json({ ok: true, id });
     };
 
-    return async (request: Request, verified: PublicRouteVerification): Promise<Response | undefined> => {
+    return async (request: Request, verified: Verified): Promise<Response | undefined> => {
         if (verified.route === `sdk.js`) {
             return sdk(request);
         }

@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import type { ExtensionCaller, Problem, ProblemAttempt, ProblemPress } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
+import { cameInAs } from "./came-in.ts";
 import type { Intake } from "./intakes.ts";
 import { issuesRoutes } from "./routes.ts";
 import { fileIssuesStore } from "./store.ts";
@@ -77,7 +78,7 @@ test(`Investigate asks the sandbox's desk as the person who pressed it, with the
     expect(await call(`POST`, `/issues/abc123/investigate`, { pick, mode: `start-over` })).toEqual({ status: 200, body: { conversationId: `bug-abc123` } });
     expect(asked).toHaveLength(1);
     // The turn is titled as the view's launch card is, so the one hands over to the other.
-    expect(asked[0]?.problem).toMatchObject({ id: `bug-abc123`, title: `Investigate: TypeError: x`, outside: `a bug report` });
+    expect(asked[0]?.problem).toMatchObject({ id: `bug-abc123`, title: `Investigate: TypeError: x`, outside: `a bug report`, parameters: [{ name: `issues.report`, value: `abc123` }] });
     expect(asked[0]?.problem.brief).toMatch(/^fix what broke\n\n/u);
     expect(asked[0]?.problem.brief).toContain(`"why":"asked"`);
     expect(asked[0]?.press).toMatchObject({ as: { assertion: `minted-by-the-daemon` }, pick, mode: `start-over` });
@@ -151,9 +152,21 @@ test(`a wake is one listener message on the issue's own thread, carrying the bri
         author: { id: `https://shop.example`, name: `Crash` },
         content: `TypeError: x`,
         extra: { issue: `abc123`, why: `new`, count: 1, untrusted: { message: `TypeError: x` } },
+        item: { id: `abc123` },
+        // What an agent may flag of an anonymous report: itself, no network the door named none of.
+        parameters: [{ name: `issues.report`, value: `abc123`, what: `Bug report`, shown: `TypeError: x`, size: `one` }],
     });
     expect(stampedFirst).toBe(true);
     expect(await store.read(`abc123`)).toMatchObject({ status: `investigating`, firedAt: 1, runs: [{ conversationId: `conv-1` }] });
+});
+
+test(`a report came in as its network's own hash too, and one another account's sandbox sent as that sandbox, never blockable on your own account`, () => {
+    const issue = { id: `abc123`, title: `T` };
+    const who = (over: Partial<Parameters<typeof cameInAs>[0]>, network?: string) => cameInAs({ ...issue, ...over }, network).map(({ name, value, trusted }) => `${name}=${value}${trusted === undefined ? `` : ` trusted`}`);
+    expect(who({}, `ab12cd`)).toEqual([`issues.report=abc123`, `web.network=ab12cd`]);
+    const sender = { sandboxId: `sbx-1`, sandboxName: `Shop`, project: `github.com/acme/shop` };
+    expect(who({ sender })).toEqual([`issues.report=abc123`, `issues.sandbox=sbx-1 trusted`]);
+    expect(who({ sender: { ...sender, crossesOrg: { from: { id: `o1`, name: `Other` } } } })).toEqual([`issues.report=abc123`, `issues.sandbox=sbx-1`]);
 });
 
 test(`a wake nobody took keeps the count it was decided at and links nothing`, async () => {

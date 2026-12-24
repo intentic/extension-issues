@@ -1,6 +1,7 @@
 import type { ExtensionCaller, ProblemDesk } from "@intentic/extension-api";
 import { type InvestigateRequest, InvestigateRequestSchema, investigationTitle, IssueStatusInputSchema, ISSUE_ID } from "../wire.ts";
 import { agentOn, type Roster, withAgents } from "./agents.ts";
+import { cameInAs } from "./came-in.ts";
 import type { Intakes } from "./intakes.ts";
 import type { InstallsStore } from "./installs.ts";
 import { wakeBrief } from "./payload.ts";
@@ -64,6 +65,8 @@ export const issuesRoutes = (deps: RouteDeps) => {
             brief: promptFor(intake.prompt, wakeBrief(issue, `asked`).payload),
             nudge: NUDGE,
             outside: `a bug report`,
+            // Recorded as what this agent was put on, so it may flag whoever sent it.
+            parameters: cameInAs(issue, undefined),
         };
         const attempt = await deps.desk.start(problem, { as: caller, ...press });
         if (attempt.kind === `refused`) {

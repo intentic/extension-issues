@@ -35,8 +35,8 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         store,
         log: api.log,
         now,
-        wake: (intake: Parameters<typeof wakeOn>[1], issue: Parameters<typeof wakeOn>[2], why: Parameters<typeof wakeOn>[3], origin: string | undefined) =>
-            wakeOn({ desk, store }, intake, issue, why, origin),
+        wake: (intake: Parameters<typeof wakeOn>[1], issue: Parameters<typeof wakeOn>[2], why: Parameters<typeof wakeOn>[3], origin: string | undefined, network?: string) =>
+            wakeOn({ desk, store }, intake, issue, why, origin, network),
     };
 
     api.publicRoutes.serve(intakeRoutes({ ...filing, intakes, installs, extensionDir: api.extensionDir }));

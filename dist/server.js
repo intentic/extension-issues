@@ -14472,7 +14472,7 @@ var fileArrival = async (deps, arrival) => {
 		escalateAfter: arrival.intake?.config.escalateAfter ?? 10
 	});
 	const { intake } = arrival;
-	if (intake !== void 0 && wakeWanted(intake, arrival.report.kind, arrival.origin) && (outcome.fresh || outcome.escalated)) deps.wake(intake, outcome.issue, outcome.fresh ? `new` : `recurring`, arrival.origin).catch((error) => {
+	if (intake !== void 0 && wakeWanted(intake, arrival.report.kind, arrival.origin) && (outcome.fresh || outcome.escalated)) deps.wake(intake, outcome.issue, outcome.fresh ? `new` : `recurring`, arrival.origin, arrival.network).catch((error) => {
 		deps.log(`waking an agent on issue ${id} (intake ${intake.id}) failed: ${error instanceof Error ? error.message : String(error)}`);
 	});
 	return id;
@@ -14551,7 +14551,8 @@ var intakeRoutes = (deps) => {
 				automationId: intake.id,
 				scope: intake.id,
 				report: body.report,
-				origin: verified.origin
+				origin: verified.origin,
+				network: verified.network
 			})
 		});
 	};
@@ -20370,6 +20371,34 @@ var withAgents = (issues, roster) => issues.map((issue) => issue.status === `inv
 	...issue,
 	agent: agentOn(issue, roster)
 } : issue);
+//#endregion
+//#region src/server/came-in.ts
+/** The issue itself, the sandbox of another account that reported it, and the network a browser's report came from, as the
+*  sandbox's own hash of it. */
+var cameInAs = (issue, network) => [
+	{
+		name: `issues.report`,
+		value: issue.id,
+		what: `Bug report`,
+		shown: issue.title.slice(0, 200),
+		size: `one`
+	},
+	...issue.sender === void 0 ? [] : [{
+		name: `issues.sandbox`,
+		value: issue.sender.sandboxId,
+		what: `Reporting sandbox`,
+		shown: issue.sender.sandboxName,
+		size: `one`,
+		...issue.sender.crossesOrg === void 0 ? { trusted: `a sandbox on your own account` } : {}
+	}],
+	...network === void 0 ? [] : [{
+		name: `web.network`,
+		value: network,
+		what: `Network`,
+		shown: `network ${network.slice(0, 6)}`,
+		size: `shared`
+	}]
+];
 var when = (at) => new Date(at).toISOString();
 var PAYLOAD_BUDGET = 48e3;
 var STACK_FLOOR = 8e3;
@@ -20457,7 +20486,8 @@ var issuesRoutes = (deps) => {
 			title: investigationTitle(issue),
 			brief: promptFor(intake.prompt, wakeBrief(issue, `asked`).payload),
 			nudge: NUDGE,
-			outside: `a bug report`
+			outside: `a bug report`,
+			parameters: cameInAs(issue, void 0)
 		};
 		const attempt = await deps.desk.start(problem, {
 			as: caller,
@@ -20695,10 +20725,11 @@ var fileIssuesStore = (dir) => {
 			}
 			const next = folded(existing, input);
 			const returned = existing.status === `resolved`;
+			const grown = next.count - (next.firedAt ?? 0) >= input.escalateAfter;
 			return {
 				issue: await save(input.id, next),
 				fresh: false,
-				escalated: returned || next.count - (next.firedAt ?? 0) >= input.escalateAfter
+				escalated: existing.status !== `ignored` && (returned || grown)
 			};
 		}),
 		setStatus: (id, status, now) => change(id, (existing) => ({
@@ -20732,7 +20763,7 @@ var fileIssuesStore = (dir) => {
 //#region src/server/wake.ts
 var authorId = (issue, origin) => issue.sender?.sandboxId ?? origin ?? `app`;
 /** Wakes the intake's agent on an issue: new, grown past its escalation step, or recurring after a fix. */
-var wakeOn = async (deps, intake, issue, why, origin) => {
+var wakeOn = async (deps, intake, issue, why, origin, network) => {
 	await deps.store.noteWoken(issue.id);
 	const brief = wakeBrief(issue, why);
 	const message = {
@@ -20748,6 +20779,8 @@ var wakeOn = async (deps, intake, issue, why, origin) => {
 		},
 		content: issue.title,
 		timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+		parameters: cameInAs(issue, network),
+		item: { id: issue.id },
 		extra: JSON.parse(brief.payload)
 	};
 	const conversationId = await deps.desk.wake(message);
@@ -20767,10 +20800,10 @@ var activateServer = (api) => {
 		store,
 		log: api.log,
 		now,
-		wake: (intake, issue, why, origin) => wakeOn({
+		wake: (intake, issue, why, origin, network) => wakeOn({
 			desk,
 			store
-		}, intake, issue, why, origin)
+		}, intake, issue, why, origin, network)
 	};
 	api.publicRoutes.serve(intakeRoutes({
 		...filing,

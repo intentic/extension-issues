@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { IssueReport, IssueSummary } from "../wire.ts";
 import { ACCOUNT_REPORTS_ID, accountReports } from "./account.ts";
-import type { AutomationFire, PublicRouteVerification } from "@intentic/extension-api";
-import { intakeRoutes } from "./intake.ts";
+import type { AutomationFire } from "@intentic/extension-api";
+import { intakeRoutes, type Verified } from "./intake.ts";
 import type { Intake, Intakes } from "./intakes.ts";
 import type { InstallsStore } from "./installs.ts";
 import { fileIssuesStore } from "./store.ts";
@@ -27,7 +27,7 @@ const intake = (over: Partial<Intake> = {}): Intake => ({
 
 const setup = (intakes: readonly Intake[] = [intake()]) => {
     const store = fileIssuesStore(join(mkdtempSync(join(tmpdir(), `issues-intake-`)), `issues`));
-    const wakes: { readonly intake: string; readonly issue: IssueSummary; readonly why: string; readonly origin: string | undefined }[] = [];
+    const wakes: { readonly intake: string; readonly issue: IssueSummary; readonly why: string; readonly origin: string | undefined; readonly network: string | undefined }[] = [];
     const installs: { readonly intake: string; readonly origin: string; readonly allowed: boolean }[] = [];
     const installsStore: InstallsStore = {
         record: (intakeId, origin, allowed) => installs.push({ intake: intakeId, origin, allowed }),
@@ -39,12 +39,12 @@ const setup = (intakes: readonly Intake[] = [intake()]) => {
         store,
         log: () => undefined,
         now: () => 1_000,
-        wake: async (woken: Intake, issue: IssueSummary, why: `new` | `recurring`, origin: string | undefined) => {
-            wakes.push({ intake: woken.id, issue, why, origin });
+        wake: async (woken: Intake, issue: IssueSummary, why: `new` | `recurring`, origin: string | undefined, network?: string) => {
+            wakes.push({ intake: woken.id, issue, why, origin, network });
         },
     };
     const door = intakeRoutes({ ...filing, intakes: lookup, installs: installsStore, extensionDir: `/nonexistent` });
-    const call = async (route: string, body?: unknown, verified: Partial<PublicRouteVerification> = {}) => {
+    const call = async (route: string, body?: unknown, verified: Partial<Verified> = {}) => {
         const request = new Request(`http://backend/door/x`, body === undefined ? {} : { method: `POST`, body: JSON.stringify(body) });
         const response = await door(request, { route, automationId: `bugs`, origin: SITE, at: 1_000, ...verified });
         return { status: response?.status, body: (await response?.json()) as Record<string, unknown> };
@@ -62,6 +62,12 @@ test(`a crash is filed under its fingerprint and wakes once; the same crash agai
     expect(second.body[`id`]).toBe(first.body[`id`]);
     expect(wakes.map((wake) => [wake.why, wake.origin])).toEqual([[`new`, SITE]]);
     expect(await store.read(String(first.body[`id`]))).toMatchObject({ count: 2, automationId: `bugs`, origin: SITE });
+});
+
+test(`the network the door named goes with the wake`, async () => {
+    const { wakes, call } = setup();
+    await call(`*/report`, { report: crash(), clientId: `browser-1` }, { network: `ab12cd` });
+    expect(wakes).toMatchObject([{ network: `ab12cd` }]);
 });
 
 test(`a written report needs the puzzle when the intake asks for one, and the proof must be the browser's own`, async () => {

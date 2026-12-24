@@ -106,6 +106,19 @@ test("a resolved issue that happens again reopens and escalates at once; an igno
     expect(ignored.issue).toMatchObject({ status: "ignored", count: 3 });
 });
 
+test("an ignored issue wakes nobody, however often it comes back, and does once it is opened again", async () => {
+    const { store } = tempStore();
+    await store.record(arriving());
+    await store.setStatus("abc123", "ignored", 2_000);
+    for (let n = 1; n <= 30; n += 1) {
+        const outcome = await store.record(arriving({ now: 3_000 + n }));
+        expect({ n, escalated: outcome.escalated, status: outcome.issue.status }).toEqual({ n, escalated: false, status: "ignored" });
+    }
+
+    await store.setStatus("abc123", "open", 4_000);
+    expect((await store.record(arriving({ now: 5_000 }))).escalated).toBe(true);
+});
+
 // A fix must reproduce what the crash looks like now, not its first sample, often from a build that's gone.
 test("the sample and the release are replaced by the latest, the timestamps keep both ends", async () => {
     const { store } = tempStore();

@@ -312,12 +312,14 @@ export const fileIssuesStore = (dir: string): IssuesStore => {
                 }
                 const next = folded(existing, input);
                 // A resolved issue recurring escalates at once, rather than waiting ten more counts for a fix that
-                // did not hold.
+                // did not hold. An ignored one never does, however often it comes back: until 2026-12-24 its tenth repeat
+                // woke an agent, whose run took the mark off it.
                 const returned = existing.status === `resolved`;
+                const grown = next.count - (next.firedAt ?? 0) >= input.escalateAfter;
                 return {
                     issue: await save(input.id, next),
                     fresh: false,
-                    escalated: returned || next.count - (next.firedAt ?? 0) >= input.escalateAfter,
+                    escalated: existing.status !== `ignored` && (returned || grown),
                 };
             }),
 

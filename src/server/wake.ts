@@ -2,6 +2,7 @@ import type { ProblemDesk } from "@intentic/extension-api";
 import { randomUUID } from "node:crypto";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { IssueSummary } from "../wire.ts";
+import { type CameIn, cameInAs } from "./came-in.ts";
 import { type Intake, ISSUES_PROVIDER } from "./intakes.ts";
 import { wakeBrief } from "./payload.ts";
 import type { IssuesStore } from "./store.ts";
@@ -28,12 +29,12 @@ export interface WakeDeps {
 const authorId = (issue: IssueSummary, origin: string | undefined): string => issue.sender?.sandboxId ?? origin ?? `app`;
 
 /** Wakes the intake's agent on an issue: new, grown past its escalation step, or recurring after a fix. */
-export const wakeOn = async (deps: WakeDeps, intake: Intake, issue: IssueSummary, why: `new` | `recurring`, origin: string | undefined): Promise<void> => {
+export const wakeOn = async (deps: WakeDeps, intake: Intake, issue: IssueSummary, why: `new` | `recurring`, origin: string | undefined, network?: string): Promise<void> => {
     // The count is stamped as the wake is decided, not when it opens: a crash loop whose wake waits, on the owner or on
     // the intake's other turns, must not queue another per browser.
     await deps.store.noteWoken(issue.id);
     const brief = wakeBrief(issue, why);
-    const message: ListenerMessage = {
+    const message: ListenerMessage & CameIn = {
         provider: ISSUES_PROVIDER,
         type: issue.kind,
         id: randomUUID(),
@@ -45,6 +46,8 @@ export const wakeOn = async (deps: WakeDeps, intake: Intake, issue: IssueSummary
         author: { id: authorId(issue, origin), name: brief.lead },
         content: issue.title,
         timestamp: new Date().toISOString(),
+        parameters: cameInAs(issue, network),
+        item: { id: issue.id },
         extra: JSON.parse(brief.payload) as Record<string, unknown>,
     };
     const conversationId = await deps.desk.wake(message);
