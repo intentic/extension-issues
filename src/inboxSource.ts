@@ -36,8 +36,10 @@ export const findingOf = (issue: ListedIssue): InboxFinding => {
         ref: issue.culprit,
         move: lookedAt(issue) ? `agent` : `you`,
         owes: back ? `came back after a fix, ${timesWords(issue.count)}` : timesWords(issue.count),
-        // A fix that did not hold is the loudest thing on the board; a crash is trouble; a report or a detection is routine.
-        severity: back ? `danger` : issue.kind === `crash` ? `warning` : `info`,
+        // A fix that did not hold is the loudest thing on the board; a crash is trouble, and so is what a person wrote, who
+        // waits for an answer (2026-12-31). A detection, or another sandbox's report, is routine: the host files it with what
+        // can wait and counts it nowhere.
+        severity: back ? `danger` : issue.kind === `crash` || (issue.kind === `report` && issue.sender === undefined) ? `warning` : `info`,
         since: issue.lastSeen,
         agent: agent === undefined ? undefined : { conversationId: agent.conversationId, stance: agent.stance, label: agent.label, hint: agent.hint },
         fix: lookedAt(issue)

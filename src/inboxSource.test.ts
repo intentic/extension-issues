@@ -23,6 +23,10 @@ test("an open crash is the reader's move, a warning, with Investigate on it", ()
     expect(findingOf(issue())).toMatchObject({ facet: "users", where: "app.example.com", move: "you", owes: "3×", severity: "warning", since: 2_000, fix: { label: "Investigate", role: "issues-investigate", loud: false } });
 });
 
+test("what a person wrote waits on an answer, and what a page noticed by itself can wait", () => {
+    expect([findingOf(issue({ kind: "report" })).severity, findingOf(issue({ kind: "detection" })).severity]).toEqual(["warning", "info"]);
+});
+
 test("a fix that did not hold is the loudest row, and a report another sandbox sent is filed under sandboxes", () => {
     const back = findingOf(issue({ runs: [{ conversationId: "c1", at: 5, atCount: 1 }] }));
     expect(back).toMatchObject({ severity: "danger", owes: "came back after a fix, 3×", fix: { loud: true } });
